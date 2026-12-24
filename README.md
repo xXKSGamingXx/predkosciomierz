@@ -8,19 +8,11 @@ Pokazuje prędkość z GPS i maksymalną od wciśnięcia startu. Działa na wers
 
 1. W apce Zepp: Profil > Ustawienia > O aplikacji, kliknij 7 razy w ikonę Zepp.
 2. Wejdź na stronę zegarka w Zepp, otwórz tryb dewelopera i wybierz skanowanie.
-3. Otwórz kod swojej wersji na innym ekranie i zeskanuj.
+3. Otwórz tę stronę na innym ekranie i zeskanuj kod.
 
-<details>
-<summary><b>Kod QR: okrągły (466 x 466)</b></summary>
+Kod jest na okrągły Active 2 (466 x 466). Paczka testowa ma w sobie ważność 48 godzin, potem trzeba zbudować nową. Na kwadratowy wgraj z komputera.
 
-![QR okrągły](instalacja/qr-okragly.png)
-</details>
-
-<details>
-<summary><b>Kod QR: kwadratowy (390 x 450)</b></summary>
-
-![QR kwadratowy](instalacja/qr-kwadratowy.png)
-</details>
+![QR okrągły](instalacja/qr-okragly-preview.png)
 
 ## Wgranie z komputera
 
