@@ -4,7 +4,7 @@
     "appId": 27487,
     "appName": "AudioPółka",
     "appType": "app",
-    "version": { "code": 3, "name": "2.0.0" },
+    "version": { "code": 4, "name": "2.1.0" },
     "icon": "icon.png",
     "vender": "audiopolka",
     "description": "Pilot do AudioPółki na telefonie"
@@ -18,6 +18,16 @@
     "default": {
       "module": {
         "page": { "pages": ["page/index", "page/list", "page/player", "page/queue"] },
+        "secondary-widget": {
+          "widgets": [
+            { "path": "secondary-widget/index", "icon": "icon.png", "preview": "preview.png", "name": "AudioPółka", "runtime": { "type": "js" } }
+          ]
+        },
+        "app-widget": {
+          "widgets": [
+            { "path": "app-widget/index", "icon": "icon.png", "name": "AudioPółka", "runtime": { "type": "js" } }
+          ]
+        },
         "app-side": { "path": "app-side/index" },
         "setting": { "path": "setting/index" }
       },
@@ -25,8 +35,8 @@
     }
   },
   "i18n": {
-    "pl-PL": { "appName": "AudioPółka" },
-    "en-US": { "appName": "AudioPółka" }
+    "pl-PL": { "appName": "AudioPółka", "app-widget": { "widgets": [{ "name": "AudioPółka" }] } },
+    "en-US": { "appName": "AudioPółka", "app-widget": { "widgets": [{ "name": "AudioPółka" }] } }
   },
   "defaultLanguage": "en-US"
 }

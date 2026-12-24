@@ -4,7 +4,7 @@
     "appId": 27485,
     "appName": "Klima",
     "appType": "app",
-    "version": { "code": 2, "name": "1.0.1" },
+    "version": { "code": 3, "name": "1.1.0" },
     "icon": "icon.png",
     "vender": "klima",
     "description": "Sterowanie klimatyzacją przez własny serwer Klima"
@@ -18,14 +18,24 @@
     "default": {
       "module": {
         "page": { "pages": ["page/index", "page/device", "page/server"] },
+        "secondary-widget": {
+          "widgets": [
+            { "path": "secondary-widget/index", "icon": "icon.png", "preview": "preview.png", "name": "Klima", "runtime": { "type": "js" } }
+          ]
+        },
+        "app-widget": {
+          "widgets": [
+            { "path": "app-widget/index", "icon": "icon.png", "name": "Klima", "runtime": { "type": "js" } }
+          ]
+        },
         "app-side": { "path": "app-side/index" }
       },
       "platforms": [{ "st": "r" }]
     }
   },
   "i18n": {
-    "pl-PL": { "appName": "Klima" },
-    "en-US": { "appName": "Klima" }
+    "pl-PL": { "appName": "Klima", "app-widget": { "widgets": [{ "name": "Klima" }] } },
+    "en-US": { "appName": "Klima", "app-widget": { "widgets": [{ "name": "Klima" }] } }
   },
   "defaultLanguage": "en-US"
 }

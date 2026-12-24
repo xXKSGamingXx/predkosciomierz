@@ -129,3 +129,12 @@ export const setMore = (w, value) => w.setProperty(hmUI.prop.MORE, value)
 export function showError(e) {
   text(70, 120, 340, 240, 24, C.warn, 'BŁĄD: ' + ((e && e.message) || e), { wrap: true })
 }
+
+// Błąd na ekranie przy tarczy ma być widać, zamiast czarnego tła.
+export const guard = (f) => (...args) => {
+  try {
+    return f(...args)
+  } catch (e) {
+    showError(e)
+  }
+}

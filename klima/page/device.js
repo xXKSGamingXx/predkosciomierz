@@ -7,6 +7,8 @@ import {
 const POLL_MS = 5000
 // kolejne dotknięcia + i - idą do serwera jednym poleceniem
 const SEND_AFTER_MS = 600
+// polecenie z ekranu przy tarczy traci ważność, żeby nie wykonało się drugi raz
+const FRESH_MS = 15000
 
 const EXTRAS = [
   { key: 'Quiet', icon: 'quiet', name: 'Cichy' },
@@ -181,8 +183,11 @@ Page(
   BasePage({
     onInit(params) {
       control.mac = ''
+      control.first = null
       try {
-        control.mac = (typeof params === 'string' ? JSON.parse(params) : params).mac
+        const x = typeof params === 'string' ? JSON.parse(params) : params
+        control.mac = x.mac
+        if (x.set && Date.now() - x.at < FRESH_MS) control.first = x.set
       } catch (e) {
         control.mac = ''
       }
@@ -190,6 +195,7 @@ Page(
     build() {
       try {
         control.open(this)
+        if (control.first) control.send(control.first)
       } catch (e) {
         showError(e)
       }

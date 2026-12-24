@@ -120,9 +120,9 @@ export const setVisible = (w, value) => w.setProperty(hmUI.prop.VISIBLE, value)
 export const setMore = (w, value) => w.setProperty(hmUI.prop.MORE, value)
 
 // ---------- rozmowa z telefonem ----------
-export function ask(page, data) {
+export function ask(page, data, timeout = REQUEST_MS) {
   if (!connectStatus()) return Promise.resolve({ error: 'phone', detail: '' })
-  return page.request(data, { timeout: REQUEST_MS }).then(
+  return page.request(data, { timeout }).then(
     (r) => r || { error: 'phone', detail: '' },
     (e) => ({ error: 'phone', detail: String((e && e.message) || e).slice(0, 80) })
   )
@@ -137,4 +137,13 @@ export function errorText(r) {
 
 export function showError(e) {
   text(70, 120, 340, 240, 24, C.warn, 'BŁĄD: ' + ((e && e.message) || e), { wrap: true })
+}
+
+// Błąd na ekranie przy tarczy ma być widać, zamiast czarnego tła.
+export const guard = (f) => (...args) => {
+  try {
+    return f(...args)
+  } catch (e) {
+    showError(e)
+  }
 }

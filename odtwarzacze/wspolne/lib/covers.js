@@ -9,6 +9,11 @@ export function covers() {
   return g.covers || (g.covers = readJson('okladki', {}))
 }
 
+// Inny ekran mógł w tym czasie coś dopisać.
+export function reload() {
+  shared().covers = null
+}
+
 // Prosi telefon o brakujące okładki. want: [klucz, wielkość]
 export function want(list) {
   const all = covers()

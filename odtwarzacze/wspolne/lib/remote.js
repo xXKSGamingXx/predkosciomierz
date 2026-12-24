@@ -1,14 +1,15 @@
 import { connectStatus } from '@zos/ble'
+import { readJson, writeJson } from './disk.js'
 import { shared } from './shared.js'
 
 const TIMEOUT_MS = 20000
 
 // Pytanie do telefonu. Zawsze oddaje obiekt, błąd ma pole e.
-export function ask(q) {
+export function ask(q, timeout = TIMEOUT_MS) {
   if (!connectStatus()) return Promise.resolve({ e: 'telefon' })
   let sent
   try {
-    sent = shared().messaging.request({ method: 'pilot', params: q }, { timeout: TIMEOUT_MS })
+    sent = shared().messaging.request({ method: 'pilot', params: q }, { timeout })
   } catch (e) {
     return Promise.resolve({ e: 'telefon' })
   }
@@ -25,7 +26,21 @@ export function ask(q) {
 
 function keep(state) {
   state.t0 = Date.now()
-  shared().now = state
+  const g = shared()
+  g.now = state
+  // ekrany przy tarczy zaczynają od tego, co grało ostatnio
+  const mark = [state.t, state.b, state.k, state.p].join()
+  if (g.kept !== mark && !state.pusto) {
+    g.kept = mark
+    writeJson('stan', state)
+  }
+}
+
+// Apka i ekrany przy tarczy mogą działać osobno: bierzemy nowszy stan.
+export function recall() {
+  const g = shared()
+  const s = readJson('stan', null)
+  if (s && s.t0 && (!g.now || g.now.t0 < s.t0)) g.now = s
 }
 
 export const now = () => shared().now || null

@@ -13,6 +13,8 @@ const HINT_MS = 2000
 // jak często pytamy telefon, czy coś się zmieniło
 const PLAYING_MS = 4000
 const PAUSED_MS = 8000
+// polecenie z ekranu przy tarczy traci ważność, żeby nie wykonało się drugi raz
+const FRESH_MS = 15000
 const SHORT = {
   telefon: 'Otwórz w nim Zepp',
   pilot: 'Włącz Pilota w telefonie',
@@ -214,10 +216,19 @@ const createPlayer = () => ({
 })
 
 Page({
+  onInit(params) {
+    try {
+      const x = JSON.parse(params)
+      if (Date.now() - x.at < FRESH_MS) this.first = x.q
+    } catch (e) {
+      this.first = null
+    }
+  },
   build() {
     try {
       this.view = createPlayer()
       this.view.open()
+      if (this.first) this.view.send(this.first)
     } catch (e) {
       showError(e)
     }
