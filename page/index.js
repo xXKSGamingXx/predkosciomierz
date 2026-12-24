@@ -10,7 +10,6 @@ import {
   resetPalmScreenOff,
   setWakeUpRelaunch,
 } from '@zos/display'
-import { getDeviceInfo } from '@zos/device'
 import { L } from 'zosLoader:./index.[pf].layout.js'
 import { SpeedTracker } from '../lib/speed'
 import { Session } from '../lib/session'
@@ -63,8 +62,9 @@ function save(key, value) {
   localStorage.setItem(key, JSON.stringify(value))
 }
 
-Page({
-  build() {
+const app = {
+  open() {
+    this.closed = false
     this.tracker = new SpeedTracker()
     this.session = new Session(load('session', null))
     this.themeName = load('theme', 'dark') === 'light' ? 'light' : 'dark'
@@ -90,7 +90,6 @@ Page({
   },
 
   draw() {
-    const { width, height } = getDeviceInfo()
     const t = THEMES[this.themeName]
     const text = (box, color, value) =>
       hmUI.createWidget(hmUI.widget.TEXT, {
@@ -115,10 +114,7 @@ Page({
       })
 
     this.bg = hmUI.createWidget(hmUI.widget.FILL_RECT, {
-      x: 0,
-      y: 0,
-      w: width,
-      h: height,
+      ...L.screen,
       color: t.bg,
     })
     this.track = arc(t.track, ARC_START, ARC_START + ARC_SWEEP)
@@ -282,7 +278,7 @@ Page({
     })
   },
 
-  onDestroy() {
+  close() {
     this.closed = true
     if (this.timer) clearInterval(this.timer)
     if (this.geo) {
@@ -293,5 +289,33 @@ Page({
     resetPageBrightTime()
     resetDropWristScreenOff()
     resetPalmScreenOff()
+  },
+}
+
+// Zamiast czarnego ekranu pokazujemy, co poszło nie tak.
+function showError(e) {
+  hmUI.createWidget(hmUI.widget.TEXT, {
+    ...L.error,
+    text_size: L.gpsText.size,
+    color: 0xff7a45,
+    align_h: hmUI.align.CENTER_H,
+    align_v: hmUI.align.CENTER_V,
+    text_style: hmUI.text_style.WRAP,
+    text: 'BŁĄD: ' + ((e && e.message) || e),
+  })
+}
+
+Page({
+  build() {
+    try {
+      app.open()
+    } catch (e) {
+      console.log('open error', e)
+      showError(e)
+    }
+  },
+
+  onDestroy() {
+    app.close()
   },
 })

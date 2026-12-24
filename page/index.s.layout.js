@@ -2,6 +2,8 @@ import { px } from '@zos/utils'
 
 // Kwadratowy ekran, projekt 390 x 450
 export const L = {
+  screen: { x: 0, y: 0, w: px(390), h: px(450) },
+  error: { x: px(40), y: px(120), w: px(310), h: px(200) },
   ring: { x: px(9), y: px(12), w: px(372), h: px(372) },
   ringWidth: px(12),
   gpsIcon: { x: px(181), y: px(44), w: px(28), h: px(28) },

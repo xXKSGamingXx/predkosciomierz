@@ -12,7 +12,7 @@ Pokazuje prędkość z GPS i maksymalną od wciśnięcia startu. Działa na wers
 
 Kod jest na okrągły Active 2 (466 x 466). Paczka testowa ma w sobie ważność 48 godzin, potem trzeba zbudować nową. Na kwadratowy wgraj z komputera.
 
-![QR okrągły](instalacja/qr-okragly-preview.png)
+![QR okrągły](instalacja/qr-okragly-1.0.1.png)
 
 ## Wgranie z komputera
 
