@@ -5,6 +5,7 @@ export const CONFIG = {
   accent: 0x38abe4,
   accentPress: 0x27779f,
   accentText: 0x38abe4,
+  ink: 0x06202d,
   bg: 0x000000,
   row: 0x121417,
   active: 0x182a34,

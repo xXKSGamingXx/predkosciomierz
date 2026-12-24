@@ -1,0 +1,38 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'pl.pilotzegarka'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'pl.pilotzegarka'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+    }
+    // klucz leży poza repo: PILOT_KEY, PILOT_PASS
+    signingConfigs {
+        release {
+            if (System.getenv('PILOT_KEY')) {
+                storeFile file(System.getenv('PILOT_KEY'))
+                storePassword System.getenv('PILOT_PASS')
+                keyAlias 'pilot'
+                keyPassword System.getenv('PILOT_PASS')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig System.getenv('PILOT_KEY') ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies { implementation 'androidx.media3:media3-session:1.8.0' }

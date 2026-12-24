@@ -55,4 +55,4 @@ W folderze [klima](klima) jest osobna apka do sterowania klimatyzacją.
 
 ## Muza i AudioPółka
 
-W folderze [odtwarzacze](odtwarzacze) są dwa odtwarzacze MP3 grające z pamięci zegarka.
+W folderze [odtwarzacze](odtwarzacze) są piloty do obu apek na telefonie, a w [pilot](pilot) apka na Androida, która je łączy.

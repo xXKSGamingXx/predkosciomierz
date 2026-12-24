@@ -1,28 +1,33 @@
-import { back, push } from '@zos/router'
+import { push } from '@zos/router'
 import { CONFIG } from '../lib/config.js'
-import { engine } from '../lib/connect.js'
-import { readJson, removeFile, writeJson } from '../lib/disk.js'
-import { covers, removeCover, tell } from '../lib/inbox.js'
-import { chapterAt, chapters, clock, total } from '../lib/library.js'
-import { coverOf, tintOf } from '../lib/look.js'
+import { covers, want } from '../lib/covers.js'
+import { clock, coverOf, tintOf } from '../lib/look.js'
+import { ask, now, position } from '../lib/remote.js'
 import { shared } from '../lib/shared.js'
-import { C, arc, box, boxOf, capsule, image, keepAwake, setArc, setMore, setSrc, setText, setVisible, showError, text, touch } from '../lib/watch.js'
+import { C, arc, box, boxOf, capsule, image, keepAwake, setArc, setMore, setSrc, setText, showError, text, touch } from '../lib/watch.js'
 
 const books = CONFIG.kind === 'books'
 const SLEEP = [0, 15, 30, 45, 60]
-const SAVE_MS = 10000
 const RING = [6, 10]
 const HINT_MS = 2000
+// jak często pytamy telefon, czy coś się zmieniło
+const PLAYING_MS = 4000
+const PAUSED_MS = 8000
+const SHORT = {
+  telefon: 'Otwórz w nim Zepp',
+  pilot: 'Włącz Pilota w telefonie',
+  brak: 'Nie ma tam ' + (books ? 'AudioPółki' : 'Muzy'),
+  cisza: 'Otwórz ' + CONFIG.name.replace(/a$/, 'ę') + ' w telefonie',
+}
 
-const screen = {
+const createPlayer = () => ({
   open() {
-    this.closed = false
     this.portion = -1
-    this.savedAt = Date.now()
     this.hintUntil = 0
-    keepAwake()
+    this.waiting = 0
+    keepAwake(120000)
     // tło w odcieniu okładki, jak w apce na telefonie
-    this.back = box(0, 0, 480, 646, 0, C.bg)
+    this.back = box(0, 0, 480, books ? 480 : 646, 0, C.bg)
     arc(...RING, 1, C.track)
     this.ring = arc(...RING, 0, CONFIG.accent)
     this.cover = image(172, 32, 136, 'cover0b.png')
@@ -30,60 +35,75 @@ const screen = {
     this.line = text(70, 212, 340, 32, 23, C.label, '')
 
     if (books) {
-      this.side(72, 'back60', () => engine().skip(-60), 64)
-      this.side(146, 'back10', () => engine().skip(-10), 64)
-      this.side(334, 'fwd10', () => engine().skip(10), 64)
-      this.side(408, 'fwd60', () => engine().skip(60), 64)
+      this.side(72, 'back60', { do: 'skok', ms: -60000 }, 64)
+      this.side(146, 'back10', { do: 'skok', ms: -10000 }, 64)
+      this.side(334, 'fwd10', { do: 'skok', ms: 10000 }, 64)
+      this.side(408, 'fwd60', { do: 'skok', ms: 60000 }, 64)
     } else {
-      this.side(112, 'prev', () => engine().prev(), 80)
-      this.side(368, 'next', () => engine().next(), 80)
+      this.side(112, 'prev', { do: 'poprzedni' }, 80)
+      this.side(368, 'next', { do: 'nastepny' }, 80)
     }
     image(192, 252, 96, 'play_back.png')
     this.main = image(192, 252, 96, 'big_play.png')
-    touch(192, 252, 96, 96, 'c96', () => this.act(() => engine().toggle()))
+    touch(192, 252, 96, 96, 'c96', () => this.toggle())
 
-    this.small(102, 'vol_minus', () => this.volume(-10))
+    this.small(102, 'vol_minus', () => this.volume(-1))
     this.b1 = this.small(174, books ? 'sleep' : 'shuffle', () => (books ? this.sleep() : this.shuffle()))
-    this.b2 = this.small(246, books ? 'list' : 'repeat', () => (books ? push({ url: 'page/chapters' }) : this.repeat()))
-    this.small(318, 'vol_plus', () => this.volume(10))
-    this.foot = text(160, 416, 160, 30, 22, C.label, '')
-
-    this.remove = capsule(100, 500, 280, 66, 'Usuń z zegarka', C.circle, 0x242426, () => this.askRemove())
-    this.sure = capsule(80, 500, 320, 66, 'Na pewno usunąć?', 0xb3261e, 0x7f1a15, () => this.doRemove())
-    setVisible(this.sure, false)
+    this.b2 = this.small(246, books ? 'list' : 'repeat', () => (books ? push({ url: 'page/queue' }) : this.repeat()))
+    this.small(318, 'vol_plus', () => this.volume(1))
+    this.foot = text(150, 416, 180, 30, 22, C.label, '')
+    if (!books) capsule(130, 500, 220, 66, 'Kolejka', C.circle, 0x242426, () => push({ url: 'page/queue' }))
     this.resume()
   },
 
-  side(cx, icon, onClick, size) {
+  side(cx, icon, q, size) {
     image(cx - size / 2, 300 - size / 2, size, icon + '.png')
     touch(cx - size / 2, 300 - size / 2, size, size, 'c' + size, () => {
       this.hintUntil = 0 // po skoku ma być widać czas
-      this.act(onClick)
+      const s = now()
+      if (q.ms && s && !s.pusto) this.guess({ at: Math.max(0, position(s) + q.ms) })
+      this.send(q)
     })
   },
 
   small(x, icon, onClick) {
     const r = { icon: image(x + 12, 364, 36, icon + '.png') }
-    touch(x, 352, 60, 60, 'c60', () => this.act(onClick))
+    touch(x, 352, 60, 60, 'c60', onClick)
     return r
   },
 
-  act(what) {
-    if (!engine()) return
-    what()
-    this.tick()
+  // Polecenia idą po kolei; odpowiedź przynosi prawdziwy stan z telefonu.
+  send(q) {
+    this.waiting++
+    const next = () =>
+      ask(q).then((r) => {
+        this.waiting--
+        this.asked = Date.now()
+        this.error = r.e || ''
+        if (!this.closed) this.show()
+        return r
+      })
+    this.last = (this.last || Promise.resolve()).then(next, next)
+    this.show()
+    return this.last
+  },
+
+  // zanim telefon odpowie, pokazujemy spodziewany wynik
+  guess(change) {
+    const s = now()
+    if (s) shared().now = { ...s, at: position(s), t0: Date.now(), ...change }
   },
 
   resume() {
     if (this.closed) return
     clearInterval(this.timer)
     this.timer = setInterval(() => this.tick(), 500)
-    this.tick()
+    this.show()
+    this.send({ do: 'stan' })
   },
 
   pause() {
     clearInterval(this.timer)
-    if (engine()) engine().save()
   },
 
   say(value) {
@@ -91,111 +111,94 @@ const screen = {
     setText(this.line, value)
   },
 
+  toggle() {
+    const s = now()
+    if (s && !s.pusto) this.guess({ p: s.p ? 0 : 1 })
+    this.send({ do: 'graj' })
+  },
+
   volume(by) {
-    const v = engine().volume(by)
-    this.say(v < 0 ? 'Zmień na zegarku' : 'Głośność ' + v)
+    this.send({ do: 'glosnosc', o: by }).then((r) => {
+      if (!this.closed && !r.e) this.say('Głośność ' + Math.round((100 * r.v) / (r.vm || 1)) + '%')
+    })
   },
 
   shuffle() {
-    const on = !engine().state().shuffle
-    engine().setShuffle(on)
-    this.say(on ? 'Losowo' : 'Po kolei')
+    this.send({ do: 'losowo' }).then((r) => !this.closed && !r.e && this.say(r.s ? 'Losowo' : 'Po kolei'))
   },
 
   repeat() {
-    engine().nextRepeat()
-    const r = engine().state().repeat
-    this.say(r === 'all' ? 'W kółko wszystko' : r === 'one' ? 'W kółko ta jedna' : 'Bez powtarzania')
+    this.send({ do: 'powtarzaj' }).then(
+      (r) => !this.closed && !r.e && this.say(r.r === 2 ? 'W kółko wszystko' : r.r === 1 ? 'W kółko ta jedna' : 'Bez powtarzania')
+    )
   },
 
   sleep() {
-    const now = engine().state().sleep
-    let i = 0
-    while (i < SLEEP.length && SLEEP[i] <= now) i++
-    const next = i < SLEEP.length ? SLEEP[i] : 0
-    engine().setSleep(next)
+    const s = now()
+    const left = (s && s.sen) || 0
+    const next = SLEEP.find((m) => m > left) || 0
+    this.guess({ sen: next })
     this.say(next ? 'Wyłączy za ' + next + ' min' : 'Bez wyłącznika')
-  },
-
-  askRemove() {
-    setVisible(this.remove, false)
-    setVisible(this.sure, true)
-    this.sureUntil = Date.now() + 4000
-  },
-
-  doRemove() {
-    const e = engine()
-    const x = e && e.state().item
-    if (!x) return
-    e.remove(x.id)
-    const list = readJson('lib', [])
-    const own = list.find((y) => y.id === x.id) || x
-    own.parts.forEach((p) => removeFile(p.f))
-    writeJson('lib', list.filter((y) => y.id !== x.id))
-    removeCover(x.id)
-    tell()
-    shared().version = (shared().version || 0) + 1
-    back()
+    this.send({ do: 'sen', min: next })
   },
 
   tick() {
     if (this.closed) return
-    const e = engine()
-    const s = e && e.state()
-    if (this.sureUntil && Date.now() > this.sureUntil) {
-      this.sureUntil = 0
-      setVisible(this.sure, false)
-      setVisible(this.remove, true)
-    }
-    if (!s || !s.item) {
-      setText(this.title, 'Nic nie gra')
-      setText(this.line, '')
+    const s = now()
+    const every = s && s.p ? PLAYING_MS : PAUSED_MS
+    // pod koniec utworu pytamy od razu o następny
+    const ended = s && s.p && s.d && position(s) >= s.d && Date.now() - this.asked > 1000
+    if (!this.waiting && (ended || Date.now() - this.asked > every)) this.send({ do: 'stan' })
+    else this.show()
+  },
+
+  show() {
+    const s = now()
+    if (this.error && !this.waiting) {
+      setText(this.title, this.error === 'telefon' ? 'Brak telefonu' : 'Brak połączenia')
+      setText(this.line, SHORT[this.error] || 'Spróbuj jeszcze raz')
       setText(this.foot, '')
       return
     }
-    const x = s.item
-    const all = total(x)
-    this.paint(x.id)
-    setText(this.title, x.t)
-    const time = all ? clock(s.sec) + ' / ' + clock(all) : clock(s.sec)
-    const portion = all ? s.sec / all : 0
+    if (!s || s.pusto) {
+      setText(this.title, s ? 'Nic nie gra' : 'Łączę…')
+      setText(this.line, s ? 'Wybierz coś z listy' : '')
+      setText(this.foot, '')
+      return
+    }
+    this.paint(s)
+    const at = position(s)
+    const portion = s.d ? at / s.d : 0
+    setText(this.title, books && s.b ? s.b : s.t)
     // łuk rysujemy tylko wtedy, gdy widać różnicę
     if (Math.abs(portion - this.portion) > 0.002) {
       this.portion = portion
       setArc(this.ring, ...RING, portion, CONFIG.accent)
     }
+    const time = s.d ? clock(at) + ' / ' + clock(s.d) : clock(at)
     if (books) {
-      const list = chapters(x)
-      setText(this.foot, s.sleep ? 'Sen za ' + s.sleep + ' min' : chapterAt(list, s.part) + 1 + ' z ' + list.length)
-      this.lamp(this.b1, 'sleep', !!s.sleep)
+      setText(this.foot, s.sen ? 'Sen za ' + s.sen + ' min' : s.n > 1 ? s.i + 1 + ' z ' + s.n : s.d ? Math.floor(portion * 100) + '%' : '')
+      this.lamp(this.b1, 'sleep', !!s.sen)
     } else {
-      setText(this.foot, all ? clock(s.sec) + ' / ' + clock(all) : clock(s.sec))
-      this.lamp(this.b1, 'shuffle', s.shuffle)
-      this.lamp(this.b2, s.repeat === 'one' ? 'repeat_one' : 'repeat', s.repeat !== 'off')
+      setText(this.foot, time)
+      this.lamp(this.b1, 'shuffle', !!s.s)
+      this.lamp(this.b2, s.r === 1 ? 'repeat_one' : 'repeat', !!s.r)
     }
-    const icon = (s.playing ? 'big_pause' : 'big_play') + '.png'
+    const icon = (s.p ? 'big_pause' : 'big_play') + '.png'
     if (this.icon !== icon) setSrc(this.main, (this.icon = icon))
-    if (Date.now() > this.hintUntil) {
-      setText(
-        this.line,
-        s.error ? s.error : s.opening ? 'Wczytuję…' : shared().local ? 'Zostań w apce' : books ? time + '  •  ' + Math.floor(portion * 100) + '%' : x.a
-      )
-    }
-    if (s.playing && Date.now() - this.savedAt > SAVE_MS) {
-      this.savedAt = Date.now()
-      e.save()
-    }
+    if (Date.now() > this.hintUntil) setText(this.line, s.blad ? 'Telefon nie może tego zagrać' : books ? time : s.a)
   },
 
   // okładka i kolor tła, tylko gdy się zmieniły
-  paint(id) {
-    const mark = id + (shared().version || 0)
+  paint(s) {
+    const name = books && s.b ? s.b : s.t
+    const mark = s.k + name + (shared().version || 0)
     if (this.painted === mark) return
     this.painted = mark
     const all = covers()
-    const color = tintOf(all, id)
-    setMore(this.back, { ...boxOf(0, 0, 480, 646, 0), color })
-    setSrc(this.cover, coverOf(all, id, 'b'))
+    setMore(this.back, { ...boxOf(0, 0, 480, books ? 480 : 646, 0), color: tintOf(all, s.k, name) })
+    setSrc(this.cover, coverOf(all, s.k, 'b', name))
+    if (this.wanted !== s.k) want([[(this.wanted = s.k), 'b']])
   },
 
   // włączona funkcja ma ikonę w kolorze apki
@@ -206,30 +209,26 @@ const screen = {
 
   close() {
     this.closed = true
-    this.icon = this.painted = ''
-    if (this.b1) this.b1.src = this.b2.src = ''
     clearInterval(this.timer)
-    const e = engine()
-    if (!e) return
-    e.save()
   },
-}
+})
 
 Page({
   build() {
     try {
-      screen.open()
+      this.view = createPlayer()
+      this.view.open()
     } catch (e) {
       showError(e)
     }
   },
   onResume() {
-    if (screen.title) screen.resume()
+    if (this.view && this.view.foot) this.view.resume()
   },
   onPause() {
-    screen.pause()
+    if (this.view) this.view.pause()
   },
   onDestroy() {
-    screen.close()
+    if (this.view) this.view.close()
   },
 })

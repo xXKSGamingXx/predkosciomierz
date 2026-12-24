@@ -60,8 +60,8 @@ export function box(x, y, w, h, radius, color) {
   return hmUI.createWidget(hmUI.widget.FILL_RECT, { ...boxOf(x, y, w, h, radius), color })
 }
 
-export function image(x, y, size, src) {
-  return hmUI.createWidget(hmUI.widget.IMG, { x: px(x), y: px(y), w: px(size), h: px(size), src })
+export function image(x, y, w, src, h = w) {
+  return hmUI.createWidget(hmUI.widget.IMG, { x: px(x), y: px(y), w: px(w), h: px(h), src })
 }
 
 // Łuk od godziny 12, portion od 0 do 1.
