@@ -1,0 +1,33 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 27487,
+    "appName": "AudioPółka",
+    "appType": "app",
+    "version": { "code": 1, "name": "1.0.0" },
+    "icon": "icon.png",
+    "vender": "audiopolka",
+    "description": "Audiobooki MP3 prosto z zegarka"
+  },
+  "permissions": ["device:os.bg_service", "data:os.device.info", "device:os.ble"],
+  "runtime": {
+    "apiVersion": { "compatible": "4.0", "target": "4.2", "minVersion": "4.0" }
+  },
+  "debug": false,
+  "targets": {
+    "default": {
+      "module": {
+        "page": { "pages": ["page/index", "page/player", "page/chapters"] },
+        "app-service": { "services": ["app-service/player"] },
+        "app-side": { "path": "app-side/index" },
+        "setting": { "path": "setting/index" }
+      },
+      "platforms": [{ "st": "r" }]
+    }
+  },
+  "i18n": {
+    "pl-PL": { "appName": "AudioPółka" },
+    "en-US": { "appName": "AudioPółka" }
+  },
+  "defaultLanguage": "en-US"
+}

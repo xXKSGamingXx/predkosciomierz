@@ -1,0 +1,7 @@
+{
+  "name": "odtwarzacz-zegarek",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@zeppos/zml": "0.0.38" }
+}

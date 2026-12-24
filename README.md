@@ -52,3 +52,7 @@ Czcionka cyfr to Zepp OS Number Condensed z [materiałów Zepp dla twórców](ht
 ## Klima
 
 W folderze [klima](klima) jest osobna apka do sterowania klimatyzacją.
+
+## Muza i AudioPółka
+
+W folderze [odtwarzacze](odtwarzacze) są dwa odtwarzacze MP3 grające z pamięci zegarka.
