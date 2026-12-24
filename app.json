@@ -1,0 +1,28 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 27483,
+    "appName": "Prędkościomierz",
+    "appType": "app",
+    "version": { "code": 1, "name": "1.0.0" },
+    "icon": "icon.png",
+    "vender": "predkosciomierz",
+    "description": "Prędkość z GPS i maksymalna od startu rejestrowania"
+  },
+  "permissions": ["device:os.geolocation", "device:os.local_storage"],
+  "runtime": {
+    "apiVersion": { "compatible": "4.0", "target": "4.2", "minVersion": "4.0" }
+  },
+  "debug": false,
+  "targets": {
+    "default": {
+      "module": { "page": { "pages": ["page/index"] } },
+      "platforms": [{ "st": "r" }, { "st": "s" }]
+    }
+  },
+  "i18n": {
+    "pl-PL": { "appName": "Prędkościomierz" },
+    "en-US": { "appName": "Speedometer" }
+  },
+  "defaultLanguage": "en-US"
+}
