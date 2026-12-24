@@ -1,22 +1,43 @@
 # Prędkościomierz na Amazfit Active 2
 
-Pokazuje prędkość z GPS i maksymalną od wciśnięcia startu. Działa na wersji okrągłej i kwadratowej.
+Prędkość i maksymalna prędkość z GPS, w stylu apek Zepp OS. Są dwie części:
+
+| | Prędkościomierz (apka) | Prędkość i max (strona w Treningu) |
+|---|---|---|
+| Start | jednym przyciskiem | razem z treningiem |
+| Po wyjściu | przestaje mierzyć | **liczy dalej** |
+| Skąd prędkość | liczona z pozycji GPS | gotowa z systemu |
+
+Zepp OS nie daje GPS zwykłym apkom w tle, dlatego liczenie po wyjściu działa tylko przez Trening.
 
 ![Podgląd](podglad.png)
 
 ## Wgranie samym telefonem
 
 1. W apce Zepp: Profil > Ustawienia > O aplikacji, kliknij 7 razy w ikonę Zepp.
-2. Wejdź na stronę zegarka w Zepp, otwórz tryb dewelopera i wybierz skanowanie.
-3. Otwórz tę stronę na innym ekranie i zeskanuj kod.
+2. Zapisz kod QR w galerii.
+3. Wejdź na stronę zegarka w Zepp > Developer Mode > + > Scan i wybierz kod z galerii.
 
-Kod jest na okrągły Active 2 (466 x 466). Paczka testowa ma w sobie ważność 48 godzin, potem trzeba zbudować nową. Na kwadratowy wgraj z komputera.
+Kody są na okrągły Active 2 (466 x 466). Paczki testowe mają wpisaną ważność 48 godzin, potem trzeba zbudować nowe.
 
-![QR okrągły](instalacja/qr-okragly-1.0.1.png)
+**Strona w Treningu**
 
-## Wgranie z komputera
+![QR Trening](instalacja/qr-trening-1.0.0.png)
 
-Potrzebny [Node.js](https://nodejs.org) i konto Zepp. W tym folderze:
+**Apka**
+
+![QR apka](instalacja/qr-apka-1.1.0.png)
+
+## Włączenie strony w Treningu
+
+1. Na zegarku otwórz Trening i wybierz np. jazdę na rowerze.
+2. Na ekranie przygotowania przesuń w górę: Więcej > Strona danych > Dodaj stronę > Rozszerzenie treningu.
+3. Zaznacz "Prędkość i max". Robisz to raz dla każdego rodzaju treningu.
+4. Zacznij trening i przesuwaj góra/dół, aż trafisz na tę stronę.
+
+## Budowanie z komputera
+
+Potrzebny [Node.js](https://nodejs.org) i konto Zepp. Apka jest w głównym folderze, strona do Treningu w `rozszerzenie`.
 
 ```
 npm install
@@ -24,17 +45,6 @@ npx zeus login
 npx zeus preview
 ```
 
-Potem zeskanuj kod QR z terminala tak samo jak wyżej.
+Testy: `npm test`
 
-## Jak używać
-
-- Poczekaj na zielonego satelitę, najlepiej pod gołym niebem.
-- Zielony przycisk zaczyna rejestrowanie i zeruje max. Czerwony kończy, wynik zostaje na ekranie.
-- Słońce / księżyc zmienia motyw (widać, gdy nie rejestrujesz).
-- Apka musi być otwarta. System nie daje GPS w tle, więc w trakcie rejestrowania ekran świeci cały czas i bateria schodzi szybciej.
-
-## Testy
-
-```
-npm test
-```
+Czcionka cyfr to Zepp OS Number Condensed z [materiałów Zepp dla twórców](https://docs.zepp.com/docs/designs/download/).

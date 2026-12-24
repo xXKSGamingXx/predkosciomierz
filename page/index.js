@@ -13,40 +13,31 @@ import {
 import { L } from 'zosLoader:./index.[pf].layout.js'
 import { SpeedTracker } from '../lib/speed'
 import { Session } from '../lib/session'
-import { formatSpeed, formatMax, formatTime, pickScale } from '../lib/format'
+import { formatSpeed, formatMax, formatTime, formatClock } from '../lib/format'
 
-const ARC_START = -225
-const ARC_SWEEP = 270
 const FIX_LOST_MS = 5000
 const POLL_AFTER_MS = 4500
 const IDLE_BRIGHT_MS = 60000
 const ALWAYS_BRIGHT_MS = 2147483000
 
-const THEMES = {
-  dark: {
-    bg: 0x000000,
-    track: 0x20252b,
-    text: 0xffffff,
-    muted: 0x9aa4af,
-    arc: 0xc6f135,
-    max: 0xff7a45,
-    icon: 'theme_light.png',
-  },
-  light: {
-    bg: 0xf3f5f7,
-    track: 0xd5dbe1,
-    text: 0x10151a,
-    muted: 0x55606b,
-    arc: 0x4c9a00,
-    max: 0xc93f0c,
-    icon: 'theme_dark.png',
-  },
+const NUMBER_FONT = 'fonts/number.ttf'
+
+// Kolory jak w apkach Zepp OS. Wciśnięty przycisk jest o 28,6% ciemniejszy.
+const C = {
+  bg: 0x000000,
+  text: 0xffffff,
+  label: 0x999999,
+  start: 0x12904a,
+  startPress: 0x0d6735,
+  stop: 0xd6331f,
+  stopPress: 0x992416,
+  error: 0xff7a45,
 }
 
 const GPS = {
-  off: { text: 'WŁĄCZ GPS', icon: 'gps_off.png' },
-  search: { text: 'SZUKAM GPS', icon: 'gps_search.png' },
-  ok: { text: 'GPS', icon: 'gps_ok.png' },
+  off: { text: 'Włącz GPS', icon: 'gps_off.png' },
+  search: { text: 'Szukam GPS', icon: 'gps_search.png' },
+  ok: { text: '', icon: 'gps_ok.png' }, // zamiast napisu jest zegar
 }
 
 function load(key, fallback) {
@@ -67,7 +58,6 @@ const app = {
     this.closed = false
     this.tracker = new SpeedTracker()
     this.session = new Session(load('session', null))
-    this.themeName = load('theme', 'dark') === 'light' ? 'light' : 'dark'
     this.lastFixAt = 0
     this.lastEventAt = 0
     this.gpsState = ''
@@ -90,9 +80,8 @@ const app = {
   },
 
   draw() {
-    const t = THEMES[this.themeName]
-    const text = (box, color, value) =>
-      hmUI.createWidget(hmUI.widget.TEXT, {
+    const text = (box, color, value, font) => {
+      const option = {
         x: box.x,
         y: box.y,
         w: box.w,
@@ -103,79 +92,39 @@ const app = {
         align_v: hmUI.align.CENTER_V,
         text_style: hmUI.text_style.NONE,
         text: value,
-      })
-    const arc = (color, from, to) =>
-      hmUI.createWidget(hmUI.widget.ARC, {
-        ...L.ring,
-        start_angle: from,
-        end_angle: to,
-        line_width: L.ringWidth,
-        color,
+      }
+      if (font) option.font = font
+      return hmUI.createWidget(hmUI.widget.TEXT, option)
+    }
+    const button = (label, normal, press) =>
+      hmUI.createWidget(hmUI.widget.BUTTON, {
+        x: L.button.x,
+        y: L.button.y,
+        w: L.button.w,
+        h: L.button.h,
+        radius: Math.floor(L.button.h / 2),
+        text: label,
+        text_size: L.button.size,
+        color: C.text,
+        normal_color: normal,
+        press_color: press,
+        click_func: () => this.toggle(),
       })
 
-    this.bg = hmUI.createWidget(hmUI.widget.FILL_RECT, {
-      ...L.screen,
-      color: t.bg,
-    })
-    this.track = arc(t.track, ARC_START, ARC_START + ARC_SWEEP)
-    this.arc = arc(t.arc, ARC_START, ARC_START + 1)
-    this.maxMark = arc(t.max, ARC_START, ARC_START + 4)
-
+    hmUI.createWidget(hmUI.widget.FILL_RECT, { ...L.screen, color: C.bg })
     this.gpsIcon = hmUI.createWidget(hmUI.widget.IMG, {
       ...L.gpsIcon,
       src: GPS.search.icon,
     })
-    this.gpsText = text(L.gpsText, t.muted, GPS.search.text)
-    this.speed = text(L.speed, t.text, '--')
-    this.unit = text(L.unit, t.muted, 'km/h')
-    this.maxLabel = text(L.maxLabel, t.muted, 'MAX')
-    this.maxValue = text(L.maxValue, t.max, '--')
-    this.timeLabel = text(L.timeLabel, t.muted, 'CZAS')
-    this.timeValue = text(L.timeValue, t.text, '00:00')
-
-    const button = (box, src, press, onClick) =>
-      hmUI.createWidget(hmUI.widget.BUTTON, {
-        ...box,
-        normal_src: src,
-        press_src: press,
-        click_func: onClick,
-      })
-    this.startButton = button(L.main, 'start.png', 'start_press.png', () => this.toggle())
-    this.stopButton = button(L.main, 'stop.png', 'stop_press.png', () => this.toggle())
-    this.themeButton = button(L.theme, t.icon, t.icon, () => this.switchTheme())
-  },
-
-  widgets() {
-    return [
-      this.bg,
-      this.track,
-      this.arc,
-      this.maxMark,
-      this.gpsIcon,
-      this.gpsText,
-      this.speed,
-      this.unit,
-      this.maxLabel,
-      this.maxValue,
-      this.timeLabel,
-      this.timeValue,
-      this.startButton,
-      this.stopButton,
-      this.themeButton,
-    ]
-  },
-
-  switchTheme() {
-    this.themeName = this.themeName === 'dark' ? 'light' : 'dark'
-    save('theme', this.themeName)
-    // Przycisku nie wolno kasować w trakcie jego własnego kliknięcia.
-    setTimeout(() => {
-      if (this.closed) return
-      this.widgets().forEach((w) => hmUI.deleteWidget(w))
-      this.gpsState = ''
-      this.draw()
-      this.refresh()
-    }, 50)
+    this.gpsText = text(L.gpsText, C.text, GPS.search.text)
+    this.speed = text(L.speed, C.text, '--', NUMBER_FONT)
+    text(L.speedLabel, C.label, 'Prędkość, km/h')
+    this.max = text(L.max, C.text, '--', NUMBER_FONT)
+    text(L.maxLabel, C.label, 'Max')
+    this.time = text(L.time, C.text, '0:00', NUMBER_FONT)
+    text(L.timeLabel, C.label, 'Czas')
+    this.startButton = button('Start', C.start, C.startPress)
+    this.stopButton = button('Stop', C.stop, C.stopPress)
   },
 
   toggle() {
@@ -247,35 +196,15 @@ const app = {
     if (state !== this.gpsState) {
       this.gpsState = state
       this.gpsIcon.setProperty(prop.SRC, GPS[state].icon)
-      this.gpsText.setProperty(prop.TEXT, GPS[state].text)
     }
+    this.gpsText.setProperty(prop.TEXT, GPS[state].text || formatClock(new Date()))
 
     this.speed.setProperty(prop.TEXT, formatSpeed(kmh))
-    this.maxValue.setProperty(prop.TEXT, formatMax(s.max))
-    this.timeValue.setProperty(prop.TEXT, formatTime(s.elapsedMs(Date.now())))
-
-    const scale = pickScale(Math.max(kmh || 0, s.max || 0))
-    const angle = (v) => ARC_START + ARC_SWEEP * Math.min(1, v / scale)
-    this.arc.setProperty(prop.VISIBLE, !!kmh)
-    if (kmh) this.setArc(this.arc, ARC_START, Math.max(ARC_START + 1, angle(kmh)))
-    this.maxMark.setProperty(prop.VISIBLE, !!s.max)
-    if (s.max) {
-      const end = Math.max(ARC_START + 4, angle(s.max))
-      this.setArc(this.maxMark, end - 4, end)
-    }
+    this.max.setProperty(prop.TEXT, formatMax(s.max))
+    this.time.setProperty(prop.TEXT, formatTime(s.elapsedMs(Date.now())))
 
     this.startButton.setProperty(prop.VISIBLE, !s.recording)
     this.stopButton.setProperty(prop.VISIBLE, s.recording)
-    this.themeButton.setProperty(prop.VISIBLE, !s.recording)
-  },
-
-  setArc(arc, from, to) {
-    arc.setProperty(hmUI.prop.MORE, {
-      ...L.ring,
-      start_angle: from,
-      end_angle: to,
-      line_width: L.ringWidth,
-    })
   },
 
   close() {
@@ -297,7 +226,7 @@ function showError(e) {
   hmUI.createWidget(hmUI.widget.TEXT, {
     ...L.error,
     text_size: L.gpsText.size,
-    color: 0xff7a45,
+    color: C.error,
     align_h: hmUI.align.CENTER_H,
     align_v: hmUI.align.CENTER_V,
     text_style: hmUI.text_style.WRAP,

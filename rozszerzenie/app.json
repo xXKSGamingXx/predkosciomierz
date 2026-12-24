@@ -1,0 +1,47 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 27484,
+    "appName": "Prędkość i max",
+    "appType": "app",
+    "extType": "workout",
+    "version": { "code": 1, "name": "1.0.0" },
+    "icon": "icon.png",
+    "vender": "predkosciomierz",
+    "description": "Prędkość i maksymalna prędkość w Treningu"
+  },
+  "permissions": [],
+  "runtime": {
+    "apiVersion": { "compatible": "3.6", "target": "4.2", "minVersion": "3.6" }
+  },
+  "debug": false,
+  "targets": {
+    "default": {
+      "module": {
+        "data-widget": {
+          "widgets": [
+            {
+              "path": "data-widget/index",
+              "name": "Prędkość i max",
+              "icon": "icon.png",
+              "window": { "isPinned": 0 },
+              "runtime": { "ability": [{ "type": 1, "subType": [] }] }
+            }
+          ]
+        }
+      },
+      "platforms": [{ "st": "r" }, { "st": "s" }]
+    }
+  },
+  "i18n": {
+    "pl-PL": {
+      "appName": "Prędkość i max",
+      "data-widget": { "widgets": [{ "name": "Prędkość i max" }] }
+    },
+    "en-US": {
+      "appName": "Speed and max",
+      "data-widget": { "widgets": [{ "name": "Speed and max" }] }
+    }
+  },
+  "defaultLanguage": "en-US"
+}

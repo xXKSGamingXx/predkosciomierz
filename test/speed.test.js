@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { SpeedTracker } from '../lib/speed.js'
 import { Session } from '../lib/session.js'
-import { formatMax, formatSpeed, formatTime, pickScale } from '../lib/format.js'
+import { formatMax, formatSpeed, formatTime, formatClock } from '../lib/format.js'
 
 const LAT = 52.2297
 const LON = 21.0122
@@ -114,10 +114,8 @@ test('start zeruje max, stop zamraża max i czas', () => {
 test('formatowanie', () => {
   assert.equal(formatSpeed(null), '--')
   assert.equal(formatSpeed(24.6), '25')
-  assert.equal(formatMax(42.68), '42,7')
-  assert.equal(formatTime(65000), '01:05')
+  assert.equal(formatMax(42.68), '42.7')
+  assert.equal(formatTime(65000), '1:05')
   assert.equal(formatTime(3725000), '1:02:05')
-  assert.equal(pickScale(0), 20)
-  assert.equal(pickScale(41), 60)
-  assert.equal(pickScale(999), 400)
+  assert.equal(formatClock(new Date(2026, 0, 1, 7, 5)), '07:05')
 })
