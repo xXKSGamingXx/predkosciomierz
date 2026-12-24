@@ -14,7 +14,7 @@ export const C = {
   warn: 0xff9f0a,
 }
 export const NUMBER_FONT = 'fonts/number.ttf'
-const REQUEST_MS = 20000
+const REQUEST_MS = 25000
 
 export function load(key, fallback) {
   try {
@@ -132,7 +132,7 @@ export function errorText(r) {
   if (r.error === 'phone') return 'Brak połączenia z telefonem. Otwórz na nim Zepp.'
   if (r.error === 'http') return 'Serwer odpowiedział błędem ' + r.detail
   if (r.error === 'format') return 'Pod tym adresem nie ma serwera Klima'
-  return 'Nie widzę serwera. Włącz w telefonie domowe Wi-Fi albo OpenVPN.\n' + r.detail
+  return 'Nie widzę domu. Otwórz w telefonie apkę Klima albo włącz VPN.\n' + r.detail
 }
 
 export function showError(e) {

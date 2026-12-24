@@ -26,7 +26,7 @@ const home = {
     box(0, 0, 480, 480, 0, C.bg)
     text(120, 28, 240, 44, 34, C.text, 'Klima')
     this.status = text(80, 74, 320, 34, 24, C.label, 'Łączę…')
-    this.message = text(66, 130, 348, 160, 26, C.warn, '', { wrap: true })
+    this.message = text(50, 112, 380, 184, 24, C.warn, '', { wrap: true })
     this.retry = capsule(110, 300, 260, 64, 'Spróbuj ponownie', 0x0a6fd8, 0x074f9a, () => this.poll())
     this.address = capsule(130, 376, 220, 60, 'Adres serwera', C.circle, 0x242426, () => this.openServer())
     this.showMessage('')

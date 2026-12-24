@@ -1,7 +1,7 @@
 import { back } from '@zos/router'
 import { BasePage } from '@zeppos/zml/base-page'
 import { parseHost } from '../lib/klima.js'
-import { C, ask, box, capsule, errorText, image, keepAwake, load, save, setMore, setText, showError, text, touch } from '../lib/watch.js'
+import { C, box, capsule, image, keepAwake, load, save, setMore, setText, showError, text, touch } from '../lib/watch.js'
 
 const KEYS = ['1', '2', '3', '<', '4', '5', '6', ':', '7', '8', '9', '.']
 const HINT = 'Adres serwera w domu'
@@ -47,21 +47,12 @@ const form = {
   submit() {
     const host = parseHost(this.value)
     if (!host) {
-      this.say('To nie jest poprawny adres', C.warn)
+      this.say('Zły adres', C.warn)
       return
     }
     save('host', host)
     save('list', [])
-    this.say('Sprawdzam…', C.label)
-    ask(this.page, { method: 'klima.state', host }).then((r) => {
-      if (this.closed) return
-      if (r.error) {
-        this.say('Zapisane, ale: ' + errorText(r).split('.')[0], C.warn)
-        return
-      }
-      save('list', r.devices)
-      back()
-    })
+    back()
   },
 
   close() {

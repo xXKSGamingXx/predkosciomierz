@@ -2,10 +2,12 @@ import { BaseSideService } from '@zeppos/zml/base-side'
 import { compact } from '../lib/klima.js'
 
 // Działa w apce Zepp na telefonie, więc idzie siecią telefonu:
-// w domu po Wi-Fi, poza domem przez włączony OpenVPN.
-// Drugi adres to otwarta apka Klima na tym telefonie, która ma własny VPN.
+// w domu po Wi-Fi, poza domem przez OpenVPN.
+// Drugi adres to apka Klima na tym telefonie, która sama zestawia VPN.
 const PHONE_APP = '127.0.0.1:38221'
-const TIMEOUT_MS = 6000
+const DIRECT_MS = 5000
+// zestawienie VPN trwa kilka sekund
+const PHONE_APP_MS = 12000
 
 let working = ''
 
@@ -17,7 +19,7 @@ function call(host, path, method, body) {
   }
   let timer
   const limit = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error('timeout')), TIMEOUT_MS)
+    timer = setTimeout(() => reject(new Error('timeout')), host === PHONE_APP ? PHONE_APP_MS : DIRECT_MS)
   })
   return Promise.race([fetch(option), limit]).then(
     (r) => {
@@ -39,6 +41,7 @@ async function readState(host) {
   const hosts = [host, PHONE_APP]
   if (working === PHONE_APP) hosts.reverse()
   let problem = null
+  const net = {}
   for (const h of hosts) {
     try {
       const res = await call(h, '/api/state', 'GET')
@@ -54,11 +57,11 @@ async function readState(host) {
       working = h
       return { devices }
     } catch (e) {
-      if (h === host) problem = { error: 'net', detail: String((e && e.message) || e).slice(0, 80) }
+      net[h] = String((e && e.message) || e).slice(0, 40)
     }
   }
   working = ''
-  return problem
+  return problem || { error: 'net', detail: 'Serwer: ' + net[host] + '\nApka: ' + net[PHONE_APP] }
 }
 
 async function change(host, mac, values) {

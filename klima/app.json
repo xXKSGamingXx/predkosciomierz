@@ -4,7 +4,7 @@
     "appId": 27485,
     "appName": "Klima",
     "appType": "app",
-    "version": { "code": 1, "name": "1.0.0" },
+    "version": { "code": 2, "name": "1.0.1" },
     "icon": "icon.png",
     "vender": "klima",
     "description": "Sterowanie klimatyzacją przez własny serwer Klima"
