@@ -1,0 +1,8 @@
+{
+  "name": "klima-zegarek",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test test/klima.test.js" },
+  "dependencies": { "@zeppos/zml": "0.0.38" }
+}

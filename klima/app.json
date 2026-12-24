@@ -1,0 +1,31 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 27485,
+    "appName": "Klima",
+    "appType": "app",
+    "version": { "code": 1, "name": "1.0.0" },
+    "icon": "icon.png",
+    "vender": "klima",
+    "description": "Sterowanie klimatyzacją przez własny serwer Klima"
+  },
+  "permissions": ["device:os.local_storage", "data:os.device.info"],
+  "runtime": {
+    "apiVersion": { "compatible": "4.0", "target": "4.2", "minVersion": "4.0" }
+  },
+  "debug": false,
+  "targets": {
+    "default": {
+      "module": {
+        "page": { "pages": ["page/index", "page/device", "page/server"] },
+        "app-side": { "path": "app-side/index" }
+      },
+      "platforms": [{ "st": "r" }]
+    }
+  },
+  "i18n": {
+    "pl-PL": { "appName": "Klima" },
+    "en-US": { "appName": "Klima" }
+  },
+  "defaultLanguage": "en-US"
+}

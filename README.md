@@ -48,3 +48,7 @@ npx zeus preview
 Testy: `npm test`
 
 Czcionka cyfr to Zepp OS Number Condensed z [materiałów Zepp dla twórców](https://docs.zepp.com/docs/designs/download/).
+
+## Klima
+
+W folderze [klima](klima) jest osobna apka do sterowania klimatyzacją.

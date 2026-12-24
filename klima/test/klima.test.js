@@ -1,0 +1,44 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Pending, clampTemp, compact, describe, parseHost, summary } from '../lib/klima.js'
+
+test('adres serwera', () => {
+  assert.equal(parseHost('10.0.0.5'), '10.0.0.5:3002')
+  assert.equal(parseHost('10.0.0.5:8080'), '10.0.0.5:8080')
+  for (const bad of ['', '10.0.0', '10.0.0.256', '10.0.0.5:', '10.0.0.5:99999', '10.0.0.5:0', '1.2.3.4.5'])
+    assert.equal(parseHost(bad), null, bad)
+})
+
+const raw = {
+  devices: [
+    { mac: 'aa', name: 'Salon', online: true, defrost: false, status: { Pow: 1, Mod: 4, SetTem: 22, TemSen: 20, x: 1 }, info: { a: 1 } },
+    { mac: 'bb', name: 'Biuro', online: false, status: null },
+  ],
+  days: [1, 2, 3],
+}
+
+test('stan jest odchudzony i opisany', () => {
+  const list = compact(raw)
+  assert.deepEqual(list[0], { mac: 'aa', name: 'Salon', on: true, frost: false, s: { Pow: 1, Mod: 4, SetTem: 22, TemSen: 20 } })
+  assert.equal(describe(list[0]), 'Grzanie 22°')
+  assert.equal(describe(list[1]), 'Brak połączenia')
+  assert.equal(summary(list), '1 z 2 włączone')
+  assert.equal(compact({ hello: 1 }), null)
+  assert.equal(compact(null), null)
+})
+
+test('temperatura ma granice', () => {
+  assert.equal(clampTemp(15), 16)
+  assert.equal(clampTemp(31), 30)
+})
+
+test('zmiana nie cofa się przed potwierdzeniem i wygasa', () => {
+  const p = new Pending(8000)
+  const list = compact(raw)
+  p.set('aa', { SetTem: 24 }, 0)
+  assert.equal(p.apply(list, 1000)[0].s.SetTem, 24)
+  assert.equal(p.apply(list, 9000)[0].s.SetTem, 22)
+  p.set('aa', { Pow: 0 }, 0)
+  p.apply([{ ...list[0], s: { ...list[0].s, Pow: 0 } }], 10)
+  assert.equal(p.apply(list, 20)[0].s.Pow, 1, 'po potwierdzeniu liczy się serwer')
+})
