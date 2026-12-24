@@ -4,6 +4,8 @@ Zepp OS nie daje apkom odtwarzacza wideo. Ta apka sprawdza, czy na okrągłym Am
 
 ![Podgląd](podglad.png)
 
+Liczby na podglądzie są z symulacji na komputerze, nie z zegarka.
+
 Mierzy:
 
 - ile obrazków na sekundę zegarek pokazuje, małych i dużych, z apki i z pamięci
