@@ -1,8 +1,13 @@
 export const CONFIG = {
   kind: 'books',
   name: 'AudioPółka',
-  accent: 0x55ecc8,
-  accentPress: 0x35a58b,
-  ink: '_dark', // ikony na kolorowym przycisku: ciemne
-  hues: [0x4d8dff, 0x9b5cff, 0xe040fb, 0x3a12b0, 0x1fa98c],
+  // kolory i czcionka z apki na telefonie
+  accent: 0x38abe4,
+  accentPress: 0x27779f,
+  accentText: 0x38abe4,
+  bg: 0x000000,
+  row: 0x121417,
+  active: 0x182a34,
+  font: 'fonts/text.ttf',
+  tints: [0x2a1a0a, 0x0a2226, 0x2a0d14, 0x0e1c2a, 0x14240f],
 }

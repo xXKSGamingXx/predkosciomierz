@@ -7,6 +7,8 @@ import test from 'node:test'
 import { createEngine } from '../wspolne/lib/engine.js'
 import { addPart, before, chapters, clock, expected, locate, natural, total } from '../wspolne/lib/library.js'
 import { split, tags } from '../wspolne/lib/mp3.js'
+import { choose, find, variants } from '../wspolne/lib/find.js'
+import { decodeImage, encodePng, square, tint } from '../wspolne/lib/picture.js'
 
 // ---------- MP3 ----------
 const dir = mkdtempSync(join(tmpdir(), 'mp3-'))
@@ -371,4 +373,70 @@ test('usunięcie tego, co gra', () => {
   r.e.toggle()
   r.e.next()
   r.e.skip(5)
+})
+
+// ---------- okładki ----------
+const pic = (name, size, ...o) => make(name, '-i', 'testsrc=s=' + size + ':d=1:r=1', '-frames:v', '1', ...o)
+
+test('okładka z MP3', () => {
+  const jpg = pic('o.jpg', '300x450')
+  for (const v of ['3', '4']) {
+    const f = join(dir, 'o' + v + '.mp3')
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=d=2', '-i', join(dir, 'o.jpg'), '-map', '0', '-map', '1',
+      '-c:v', 'copy', '-id3v2_version', v, '-metadata', 'title=Ż', '-metadata:s:v', 'comment=Cover (front)', f])
+    const t = tags(new Uint8Array(readFileSync(f)))
+    assert.equal(t.title, 'Ż')
+    assert.deepEqual(Buffer.from(t.cover), Buffer.from(jpg))
+  }
+  assert.equal(tags(make('bez.mp3', '-i', 'sine=d=2')).cover, null)
+})
+
+test('obrazek na zegarek', () => {
+  const kinds = [
+    pic('a.jpg', '300x450'), pic('b.png', '300x450'), pic('c.png', '640x200', '-pix_fmt', 'rgba'), pic('d.png', '90x90', '-pix_fmt', 'pal8'),
+    pic('e.png', '200x200', '-pix_fmt', 'gray'), pic('f.png', '200x200', '-pix_fmt', 'rgb48be'), pic('g.png', '64x64', '-pix_fmt', 'monob'), pic('h.jpg', '1400x1400'),
+  ]
+  for (const b of kinds) {
+    const img = decodeImage(b)
+    const rgb = square(img, 133)
+    const png = join(dir, 'z.png')
+    writeFileSync(png, encodePng(rgb, 133, 20))
+    // ffmpeg czyta nasz PNG, rogi są przezroczyste, środek pełny
+    const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', png, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'])
+    assert.equal(raw.length, 133 * 133 * 4)
+    assert.equal(raw[3], 0)
+    assert.equal(raw[(66 * 133 + 66) * 4 + 3], 255)
+    for (let i = 0; i < 3; i++) assert.ok(Math.abs(raw[(66 * 133 + 66) * 4 + i] - rgb[(66 * 133 + 66) * 3 + i]) <= 1)
+    const c = tint(rgb)
+    assert.ok(c >= 0 && Math.max(c >> 16, (c >> 8) & 255, c & 255) === 42)
+  }
+  // te same piksele co w ffmpeg
+  const own = decodeImage(kinds[1])
+  const ref = execFileSync('ffmpeg', ['-v', 'error', '-i', join(dir, 'b.png'), '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'])
+  assert.deepEqual(Buffer.from(own.data), ref)
+  assert.throws(() => decodeImage(new Uint8Array([1, 2, 3, 4])))
+})
+
+test('wybór okładki z katalogu', () => {
+  const r = (name, by, url, more) => ({ name, by, url, ...more })
+  const all = [r('Metro 2033', 'Dmitry Glukhovsky', 'komiks', { comic: true }), r('Metro 2033', 'Dmitry Glukhovsky', 'hiszpańskie'),
+    r('Metro 2033 (Polish Edition)', 'Dmitry Glukhovsky', 'polskie'), r('Metro 2034 (Polish Edition)', 'Dmitry Glukhovsky', 'inna')]
+  assert.equal(choose(all, 'Metro 2033', 'Dmitry Glukhovsky'), 'polskie')
+  assert.equal(choose(all, 'Metro 2033', 'Ktoś Inny'), '')
+  assert.equal(choose(all, 'Metro', ''), 'polskie')
+  assert.equal(choose([r('Lalka', 'Bolesław Prus', '')], 'Lalka', 'Prus'), '')
+  assert.deepEqual(variants('Sherlock 01 - Studium w szkarłacie (audiobook)'), ['Sherlock 01 - Studium w szkarłacie', 'Studium w szkarłacie', 'Sherlock - Studium w szkarłacie'])
+})
+
+test('gdy jeden katalog nie działa, szuka w następnym', async () => {
+  const asked = []
+  const get = async (url) => {
+    asked.push(new URL(url).hostname)
+    if (url.includes('openlibrary')) return { docs: [{ title: 'Krew elfów', author_name: ['Andrzej Sapkowski'], cover_i: 7 }] }
+    throw new Error('403')
+  }
+  assert.equal(await find(get, 'books', 'Krew elfów', 'Andrzej Sapkowski'), 'https://covers.openlibrary.org/b/id/7-M.jpg')
+  assert.deepEqual(asked, ['itunes.apple.com', 'www.googleapis.com', 'openlibrary.org'])
+  await assert.rejects(find(get, 'music', 'x y', ''))
+  assert.equal(await find(async () => ({}), 'books', 'Nic takiego', ''), '')
 })

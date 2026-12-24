@@ -2,9 +2,11 @@ import { back, push } from '@zos/router'
 import { CONFIG } from '../lib/config.js'
 import { engine } from '../lib/connect.js'
 import { readJson, removeFile, writeJson } from '../lib/disk.js'
+import { covers, removeCover, tell } from '../lib/inbox.js'
 import { chapterAt, chapters, clock, total } from '../lib/library.js'
+import { coverOf, tintOf } from '../lib/look.js'
 import { shared } from '../lib/shared.js'
-import { C, arc, box, capsule, image, keepAwake, setArc, setSrc, setText, setVisible, showError, text, touch } from '../lib/watch.js'
+import { C, arc, box, boxOf, capsule, image, keepAwake, setArc, setMore, setSrc, setText, setVisible, showError, text, touch } from '../lib/watch.js'
 
 const books = CONFIG.kind === 'books'
 const SLEEP = [0, 15, 30, 45, 60]
@@ -19,41 +21,50 @@ const screen = {
     this.savedAt = Date.now()
     this.hintUntil = 0
     keepAwake()
-    box(0, 0, 480, 480, 0, C.bg)
+    // tło w odcieniu okładki, jak w apce na telefonie
+    this.back = box(0, 0, 480, 646, 0, C.bg)
     arc(...RING, 1, C.track)
     this.ring = arc(...RING, 0, CONFIG.accent)
-    this.top = text(120, 40, 240, 32, 22, C.label, '')
-    this.title = text(82, 74, 316, 46, 34, C.text, '')
-    this.time = text(120, 122, 240, 40, 32, C.label, '', { number: true })
+    this.cover = image(172, 32, 136, 'cover0b.png')
+    this.title = text(60, 172, 360, 42, 30, C.text, '')
+    this.line = text(70, 212, 340, 32, 23, C.label, '')
 
-    this.side(88, books ? 'back15' : 'prev', () => (books ? engine().skip(-15) : engine().prev()))
-    this.side(392, books ? 'fwd30' : 'next', () => (books ? engine().skip(30) : engine().next()))
-    box(184, 180, 112, 112, 56, CONFIG.accent)
-    this.main = image(212, 208, 56, 'big_play' + CONFIG.ink + '.png')
-    touch(184, 180, 112, 112, 'c112', () => this.act(() => engine().toggle()))
+    if (books) {
+      this.side(72, 'back60', () => engine().skip(-60), 64)
+      this.side(146, 'back10', () => engine().skip(-10), 64)
+      this.side(334, 'fwd10', () => engine().skip(10), 64)
+      this.side(408, 'fwd60', () => engine().skip(60), 64)
+    } else {
+      this.side(112, 'prev', () => engine().prev(), 80)
+      this.side(368, 'next', () => engine().next(), 80)
+    }
+    image(192, 252, 96, 'play_back.png')
+    this.main = image(192, 252, 96, 'big_play.png')
+    touch(192, 252, 96, 96, 'c96', () => this.act(() => engine().toggle()))
 
-    this.small(82, 'vol_minus', () => this.volume(-10))
-    this.b1 = this.small(166, books ? 'sleep' : 'shuffle', () => (books ? this.sleep() : this.shuffle()))
-    this.b2 = this.small(250, books ? 'list' : 'repeat', () => (books ? push({ url: 'page/chapters' }) : this.repeat()))
-    this.small(334, 'vol_plus', () => this.volume(10))
-    this.hint = text(130, 400, 220, 34, 22, C.label, '')
+    this.small(102, 'vol_minus', () => this.volume(-10))
+    this.b1 = this.small(174, books ? 'sleep' : 'shuffle', () => (books ? this.sleep() : this.shuffle()))
+    this.b2 = this.small(246, books ? 'list' : 'repeat', () => (books ? push({ url: 'page/chapters' }) : this.repeat()))
+    this.small(318, 'vol_plus', () => this.volume(10))
+    this.foot = text(160, 416, 160, 30, 22, C.label, '')
 
     this.remove = capsule(100, 500, 280, 66, 'Usuń z zegarka', C.circle, 0x242426, () => this.askRemove())
-    this.sure = capsule(100, 500, 280, 66, 'Na pewno usunąć?', 0xb3261e, 0x7f1a15, () => this.doRemove())
+    this.sure = capsule(80, 500, 320, 66, 'Na pewno usunąć?', 0xb3261e, 0x7f1a15, () => this.doRemove())
     setVisible(this.sure, false)
-    box(0, 566, 480, 80, 0, C.bg)
     this.resume()
   },
 
-  side(cx, icon, onClick) {
-    box(cx - 40, 196, 80, 80, 40, C.circle)
-    image(cx - 20, 216, 40, icon + '.png')
-    touch(cx - 40, 196, 80, 80, 'c80', () => this.act(onClick))
+  side(cx, icon, onClick, size) {
+    image(cx - size / 2, 300 - size / 2, size, icon + '.png')
+    touch(cx - size / 2, 300 - size / 2, size, size, 'c' + size, () => {
+      this.hintUntil = 0 // po skoku ma być widać czas
+      this.act(onClick)
+    })
   },
 
   small(x, icon, onClick) {
-    const r = { x, back: box(x, 322, 64, 64, 32, C.row), icon: image(x + 12, 334, 40, icon + '.png'), name: icon }
-    touch(x, 322, 64, 64, 'c64', () => this.act(onClick))
+    const r = { icon: image(x + 12, 364, 36, icon + '.png') }
+    touch(x, 352, 60, 60, 'c60', () => this.act(onClick))
     return r
   },
 
@@ -77,7 +88,7 @@ const screen = {
 
   say(value) {
     this.hintUntil = Date.now() + HINT_MS
-    setText(this.hint, value)
+    setText(this.line, value)
   },
 
   volume(by) {
@@ -121,6 +132,8 @@ const screen = {
     const own = list.find((y) => y.id === x.id) || x
     own.parts.forEach((p) => removeFile(p.f))
     writeJson('lib', list.filter((y) => y.id !== x.id))
+    removeCover(x.id)
+    tell()
     shared().version = (shared().version || 0) + 1
     back()
   },
@@ -136,13 +149,15 @@ const screen = {
     }
     if (!s || !s.item) {
       setText(this.title, 'Nic nie gra')
-      setText(this.time, '')
+      setText(this.line, '')
+      setText(this.foot, '')
       return
     }
     const x = s.item
     const all = total(x)
+    this.paint(x.id)
     setText(this.title, x.t)
-    setText(this.time, all ? clock(s.sec) + ' / ' + clock(all) : clock(s.sec))
+    const time = all ? clock(s.sec) + ' / ' + clock(all) : clock(s.sec)
     const portion = all ? s.sec / all : 0
     // łuk rysujemy tylko wtedy, gdy widać różnicę
     if (Math.abs(portion - this.portion) > 0.002) {
@@ -151,25 +166,36 @@ const screen = {
     }
     if (books) {
       const list = chapters(x)
-      setText(this.top, chapterAt(list, s.part) + 1 + ' z ' + list.length)
+      setText(this.foot, s.sleep ? 'Sen za ' + s.sleep + ' min' : chapterAt(list, s.part) + 1 + ' z ' + list.length)
       this.lamp(this.b1, 'sleep', !!s.sleep)
     } else {
-      setText(this.top, x.a)
+      setText(this.foot, all ? clock(s.sec) + ' / ' + clock(all) : clock(s.sec))
       this.lamp(this.b1, 'shuffle', s.shuffle)
       this.lamp(this.b2, s.repeat === 'one' ? 'repeat_one' : 'repeat', s.repeat !== 'off')
     }
-    const icon = (s.playing ? 'big_pause' : 'big_play') + CONFIG.ink + '.png'
+    const icon = (s.playing ? 'big_pause' : 'big_play') + '.png'
     if (this.icon !== icon) setSrc(this.main, (this.icon = icon))
     if (Date.now() > this.hintUntil) {
       setText(
-        this.hint,
-        s.error ? s.error : s.opening ? 'Wczytuję…' : s.sleep ? 'Wyłączy za ' + s.sleep + ' min' : shared().local ? 'Zostań w apce' : ''
+        this.line,
+        s.error ? s.error : s.opening ? 'Wczytuję…' : shared().local ? 'Zostań w apce' : books ? time + '  •  ' + Math.floor(portion * 100) + '%' : x.a
       )
     }
     if (s.playing && Date.now() - this.savedAt > SAVE_MS) {
       this.savedAt = Date.now()
       e.save()
     }
+  },
+
+  // okładka i kolor tła, tylko gdy się zmieniły
+  paint(id) {
+    const mark = id + (shared().version || 0)
+    if (this.painted === mark) return
+    this.painted = mark
+    const all = covers()
+    const color = tintOf(all, id)
+    setMore(this.back, { ...boxOf(0, 0, 480, 646, 0), color })
+    setSrc(this.cover, coverOf(all, id, 'b'))
   },
 
   // włączona funkcja ma ikonę w kolorze apki
@@ -180,7 +206,8 @@ const screen = {
 
   close() {
     this.closed = true
-    this.icon = ''
+    this.icon = this.painted = ''
+    if (this.b1) this.b1.src = this.b2.src = ''
     clearInterval(this.timer)
     const e = engine()
     if (!e) return

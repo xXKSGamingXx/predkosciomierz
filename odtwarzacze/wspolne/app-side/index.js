@@ -1,13 +1,21 @@
 import { BaseSideService } from '@zeppos/zml/base-side'
 import { CONFIG } from '../lib/config.js'
+import { find } from '../lib/find.js'
 import { hash, split, tags } from '../lib/mp3.js'
+import { decodeImage, encodePng, isJpeg, isPng, square, tint } from '../lib/picture.js'
 
 // Część działająca w Zepp na telefonie: bierze wybrane MP3, tnie książki
 // na 5-minutowe części i wysyła je po kolei na zegarek.
 const PART_SECONDS = CONFIG.kind === 'books' ? 300 : 0
 const STALL_MS = 60000
 const TRIES = 3
+const PAUSE_MS = 3000
 const DIR = 'data://download/'
+// okładka w dwóch wielkościach: na ekran grania i na listę, w pikselach zegarka
+const COVERS = [
+  { k: 'b', size: 133, radius: 20 },
+  { k: 's', size: 86, radius: 15 },
+]
 
 const store = () => settings.settingsStorage
 const read = (key, fallback) => {
@@ -38,9 +46,82 @@ async function drop(path) {
 // nazwa pliku bez rozszerzenia
 const plain = (name) => String(name).replace(/^.*[\\/]/, '').replace(/\.[a-z0-9]{2,4}$/i, '').replace(/_/g, ' ').trim()
 
+// Pozycje, które są na zegarku: { id, t, a, o: 1 gdy ma okładkę }
+function remember(id, fields) {
+  const items = read('items', [])
+  let x = items.find((y) => y.id === id)
+  if (!x) items.push((x = { id }))
+  Object.assign(x, fields)
+  write('items', items)
+}
+
+// Zadanie z okładką, gotowe do wysłania.
+async function coverJob(item, picture) {
+  const img = decodeImage(picture)
+  const job = { id: item.id, t: item.t, a: item.a || '', s: '', c: '', cover: 1, color: 0, next: 0, parts: [] }
+  const mark = hash(item.id + picture.length + Date.now())
+  for (const { k, size, radius } of COVERS) {
+    const rgb = square(img, size)
+    if (k === 'b') job.color = tint(rgb)
+    const raw = DIR + 'raw_' + mark + k + '.png'
+    const f = DIR + item.id + '_' + mark + k + '.png'
+    await fs.writeFile(raw, encodePng(rgb, size, radius).buffer)
+    try {
+      await image.convert({ filePath: raw, targetFilePath: f })
+    } finally {
+      await drop(raw)
+    }
+    job.parts.push({ f, d: 0, k })
+  }
+  return job
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+async function getJson(url) {
+  let r = await fetch({ url, method: 'GET' })
+  if (r.status === 403) {
+    // Apple przyjmuje około 20 pytań na minutę
+    await sleep(PAUSE_MS * 3)
+    r = await fetch({ url, method: 'GET' })
+  }
+  if (r.status >= 400) throw new Error('katalog okładek: błąd ' + r.status)
+  return typeof r.body === 'string' ? JSON.parse(r.body) : r.body
+}
+
+function download(url, path) {
+  return new Promise((resolve, reject) => {
+    const task = network.downloader.downloadFile({ url, timeout: 60000, filePath: path })
+    task.onFail = (e) => reject(new Error(message(e)))
+    task.onSuccess = (e) => {
+      if (e.statusCode && e.statusCode >= 400) reject(new Error('błąd ' + e.statusCode))
+      else resolve(e.filePath || e.tempFilePath || path)
+    }
+  })
+}
+
+// Oryginalna okładka z internetu albo null, gdy żaden katalog jej nie ma.
+async function netCover(x) {
+  const url = await find(getJson, CONFIG.kind, x.t, x.a)
+  const tried = read('tried', {})
+  tried[x.id] = 1
+  write('tried', tried)
+  if (!url) return null
+  const file = await download(url, DIR + 'net_' + hash(x.id + Date.now()) + '.jpg')
+  try {
+    return await coverJob(x, bytes(await fs.readFile(file)))
+  } finally {
+    await drop(file)
+  }
+}
+
+// szukanie samo z siebie można wyłączyć w ustawieniach
+const auto = () => store().getItem('auto') !== 'false'
+
 async function prepare(path, fileName) {
   const name = plain(fileName || path)
   const b = bytes(await fs.readFile(path))
+  if (isPng(b) || isJpeg(b)) throw new Error('to obrazek, okładkę ustawisz niżej przy tytule')
   const tag = tags(b)
   const parts = split(b, tag.start, PART_SECONDS)
   if (!parts.length) throw new Error('to nie jest plik MP3')
@@ -67,7 +148,24 @@ async function prepare(path, fileName) {
     await fs.writeFile(f, b.slice(x.from, x.to).buffer)
     job.parts.push({ f, d: x.d })
   }
-  return job
+  const jobs = [job]
+  // książka w wielu plikach ma tę samą okładkę w każdym, wysyłamy ją raz
+  const has = (x) => x.id === job.id && (x.o || x.cover)
+  if (!read('items', []).some(has) && !read('queue', []).some(has)) {
+    let cover = null
+    try {
+      if (tag.cover) cover = await coverJob(job, tag.cover)
+    } catch (e) {
+      // dziwny obrazek nie może zatrzymać dźwięku
+    }
+    try {
+      if (!cover && auto() && !read('tried', {})[job.id]) cover = await netCover(job)
+    } catch (e) {
+      // bez internetu okładka dojdzie później
+    }
+    if (cover) jobs.unshift(cover)
+  }
+  return jobs
 }
 
 AppSideService(
@@ -88,6 +186,14 @@ AppSideService(
       if (read('queue', []).length) this.send()
     },
     onRun() {},
+    // zegarek mówi, co ma w bibliotece
+    onCall(r) {
+      if (!r || r.method !== 'lib' || !Array.isArray(r.params)) return
+      write('items', r.params)
+      // pozycje wgrane wcześniej też dostają okładki
+      const tried = read('tried', {})
+      if (auto() && !this.sending && !this.looking && r.params.some((x) => !x.o && !tried[x.id])) this.find('', true)
+    },
     onDestroy() {
       if (typeof fs !== 'undefined' && fs.off) fs.off('inputFile', this.pick)
     },
@@ -102,6 +208,7 @@ AppSideService(
       if (c.do === 'resume') this.send()
       if (c.do === 'cancel') this.cancel()
       if (c.do === 'link') this.link(c.url)
+      if (c.do === 'find') this.find(c.id)
     },
 
     link(url) {
@@ -120,16 +227,77 @@ AppSideService(
       }
     },
 
+    add(jobs) {
+      write('queue', read('queue', []).concat(jobs))
+      this.send()
+    },
+
+    // okładka z internetu: jednej pozycji albo wszystkich bez okładki
+    find(id, quiet) {
+      this.looking = true
+      this.preparing = this.preparing.then(async () => {
+        const tried = read('tried', {})
+        const queued = read('queue', [])
+        const items = read('items', []).filter(
+          (x) => (id ? x.id === id : !x.o) && !(quiet && tried[x.id]) && !queued.some((j) => j.cover && j.id === x.id)
+        )
+        const missing = []
+        const jobs = []
+        let error = ''
+        for (let i = 0; i < items.length; i++) {
+          const x = items[i]
+          if (i) await sleep(PAUSE_MS)
+          if (!this.sending) report('Szukam okładki: ' + x.t, Math.floor((i / items.length) * 100))
+          try {
+            const job = await netCover(x)
+            if (job) jobs.push(job)
+            else missing.push(x.t)
+          } catch (e) {
+            error = message(e)
+            missing.push(x.t)
+          }
+        }
+        this.looking = false
+        const lost = missing.length ? 'Nie znalazłem okładki: ' + missing.slice(0, 5).join(', ') + (error ? ' (' + error + ')' : '') : ''
+        this.note = jobs.length ? lost : ''
+        if (jobs.length) this.add(jobs)
+        else report(lost || 'Wszystko ma już okładki', -1, lost ? 'error' : 'done')
+      })
+    },
+
+    // obraz wybrany w telefonie jako okładka
+    picture(e, id) {
+      this.preparing = this.preparing.then(async () => {
+        const x = read('items', []).find((y) => y.id === id)
+        try {
+          if (!x) throw new Error('tej pozycji nie ma już na zegarku')
+          if (!this.sending) report('Przygotowuję okładkę: ' + x.t)
+          this.add([await coverJob(x, bytes(await fs.readFile(e.filePath)))])
+        } catch (error) {
+          report('Okładka: ' + message(error), -1, 'error')
+        }
+        await drop(e.filePath)
+      })
+    },
+
     // pliki przygotowujemy pojedynczo, nawet gdy wybrano kilka naraz
     picked(e) {
       if (!e || !e.filePath) return
+      let p = e.params || {}
+      try {
+        if (typeof p === 'string') p = JSON.parse(p)
+      } catch (error) {
+        p = {}
+      }
+      if (p.source === 'cover' && p.id) {
+        this.picture(e, p.id)
+        return
+      }
       this.preparing = this.preparing.then(async () => {
         const name = plain(e.fileName || e.filePath)
         if (!this.sending) report('Czytam: ' + name)
         try {
-          const job = await prepare(e.filePath, e.fileName)
-          write('queue', read('queue', []).concat(job))
-          this.send()
+          this.add(await prepare(e.filePath, e.fileName))
         } catch (error) {
           report(name + ': ' + message(error), -1, 'error')
         }
@@ -176,19 +344,21 @@ AppSideService(
         if (!queue.length) break
         queue[0].next = job.next + 1
         if (queue[0].next >= queue[0].parts.length) {
-          sent = job.t
+          sent = (job.cover ? 'okładka, ' : '') + job.t
+          remember(job.id, job.cover ? { t: job.t, a: job.a, o: 1 } : { t: job.t, a: job.a })
           queue.shift()
         }
         write('queue', queue)
       }
       this.sending = false
-      if (sent && !this.stop) report('Na zegarku: ' + sent, 100, 'done')
+      if (sent && !this.stop) report('Na zegarku: ' + sent + (this.note ? '. ' + this.note : ''), 100, 'done')
+      this.note = ''
     },
 
     async sendPart(job, p, waiting) {
       const many = job.parts.length
       const label =
-        job.t + (job.c && job.c !== job.t ? ', ' + job.c : '') + (waiting > 1 ? ' (w kolejce jeszcze ' + (waiting - 1) + ')' : '')
+        (job.cover ? 'okładka, ' : '') + job.t + (job.c && job.c !== job.t ? ', ' + job.c : '') + (waiting > 1 ? ' (w kolejce jeszcze ' + (waiting - 1) + ')' : '')
       for (let n = 0; n < TRIES && !this.stop; n++) {
         const ok = await new Promise((resolve) => {
           let timer
@@ -213,7 +383,10 @@ AppSideService(
           report('Wysyłam: ' + label, pct(0))
           alive()
           try {
-            const task = this.sendFile(p.f, { id: job.id, t: job.t, a: job.a, s: job.s, c: job.c, i: job.next, n: many, d: p.d })
+            const task = this.sendFile(p.f, {
+              id: job.id, t: job.t, a: job.a, s: job.s, c: job.c, i: job.next, n: many, d: p.d,
+              ...(job.cover ? { cover: p.k, color: job.color } : {}),
+            })
             this.task = task
             const change = (e) => {
               const s = (e && e.data && e.data.readyState) || task.readyState

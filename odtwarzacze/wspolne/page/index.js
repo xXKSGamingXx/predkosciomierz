@@ -4,14 +4,22 @@ import { push } from '@zos/router'
 import { CONFIG } from '../lib/config.js'
 import { connect, engine } from '../lib/connect.js'
 import { readJson } from '../lib/disk.js'
+import { covers, tell } from '../lib/inbox.js'
 import { expected, long, savedAt, size, total } from '../lib/library.js'
-import { hue, plural } from '../lib/look.js'
+import { coverOf, plural } from '../lib/look.js'
 import { shared } from '../lib/shared.js'
-import { C, box, capsule, image, keepAwake, setText, showError, text, touch } from '../lib/watch.js'
+import { C, box, boxOf, capsule, image, keepAwake, setText, showError, text, touch } from '../lib/watch.js'
 
 const books = CONFIG.kind === 'books'
-const STEP = 106
+const STEP = 118
 const PER_PAGE = 20
+
+// powitanie jak w apce na telefonie
+function heading() {
+  if (books) return 'Biblioteka'
+  const h = new Date().getHours()
+  return h < 5 || h >= 22 ? 'Nocne granie' : h < 12 ? 'Dzień dobry' : h < 18 ? 'Miłego popołudnia' : 'Dobry wieczór'
+}
 
 const home = {
   open() {
@@ -23,7 +31,7 @@ const home = {
     keepAwake()
     box(0, 0, 480, 480, 0, C.bg)
     image(218, 22, 44, 'logo.png')
-    text(100, 68, 280, 42, 32, C.text, CONFIG.name)
+    text(80, 66, 320, 44, 34, C.text, heading())
     this.status = text(70, 108, 340, 32, 22, C.label, '')
     try {
       getDiskInfo((d) => {
@@ -34,6 +42,7 @@ const home = {
       // bez informacji o miejscu też działa
     }
     this.resume()
+    tell()
   },
 
   resume() {
@@ -56,6 +65,7 @@ const home = {
       this.version = g.version || 0
       this.playing = playing
       this.list = readJson('lib', [])
+      this.covers = covers()
       if (engine()) engine().refresh(this.list)
       this.draw(now)
     }
@@ -88,23 +98,22 @@ const home = {
     }
     let y = 152
     if (now && now.item) {
-      this.row(y, now.item, now.playing ? 'Teraz gra' : 'Wstrzymane', CONFIG.accent, 'play' + CONFIG.ink, () =>
-        push({ url: 'page/player' })
-      )
-      y += STEP + 8
+      this.row(y, now.item, now.playing ? 'Teraz gra' : 'Wstrzymane', () => push({ url: 'page/player' }), true)
+      y += STEP + 6
     }
     if (!books && this.list.length > 1) {
       this.add(
-        capsule(110, y, 260, 64, 'Losowo', CONFIG.accent, CONFIG.accentPress, () =>
-          this.play(Math.floor(Math.random() * this.list.length), true)
-        )
+        hmUI.createWidget(hmUI.widget.IMG, { ...boxOf(36, y, 408, 84, 0), src: 'mix.png' })
       )
-      y += 82
+      this.add(text(138, y, 240, 84, 32, C.text, 'Losowo', { align: 'LEFT' }))
+      this.add(touch(36, y, 408, 84, 'mix', () => this.play(Math.floor(Math.random() * this.list.length), true)))
+      y += 100
     }
     this.list = books ? this.list : this.list.slice().sort((a, b) => (a.a + a.t < b.a + b.t ? -1 : 1))
     if (this.from >= this.list.length) this.from = 0
     this.list.slice(this.from, this.from + PER_PAGE).forEach((x, i) => {
-      this.row(y, x, this.info(x), hue(x.id), books ? 'book' : 'disc', () => this.play(this.from + i))
+      if (now && now.item && now.item.id === x.id) return // jest już na górze
+      this.row(y, x, this.info(x), () => this.play(this.from + i))
       y += STEP
     })
     if (this.list.length > PER_PAGE) {
@@ -125,18 +134,30 @@ const home = {
     const all = expected(x)
     if (books && x.parts.length < all) return 'Wgrane ' + Math.floor((x.parts.length / all) * 100) + '%'
     if (!books) return x.a || long(total(x))
-    const at = engine() ? engine().position(x) : savedAt(readJson('pos', {}), x)
+    const at = this.at(x)
     if (at < 0) return 'Przesłuchana'
     return at ? 'Zostało ' + long(total(x) - at) : long(total(x))
   },
 
-  row(y, x, info, color, icon, onClick) {
-    this.add(box(36, y, 408, 96, 48, C.row))
-    this.add(box(50, y + 14, 68, 68, 34, color))
-    this.add(image(64, y + 28, 40, icon + '.png'))
-    this.add(text(134, y + 12, 284, 40, 28, C.text, x.t, { align: 'LEFT' }))
-    this.add(text(134, y + 50, 274, 32, 22, C.label, info, { align: 'LEFT' }))
-    this.add(touch(36, y, 408, 96, 'row', onClick))
+  row(y, x, info, onClick, active) {
+    this.add(box(36, y, 408, 108, 24, active ? C.active : C.row))
+    this.add(image(46, y + 10, 88, coverOf(this.covers, x.id, 's')))
+    // książka zaczęta ma pasek postępu, jak na półce w telefonie
+    const at = books ? this.at(x) : 0
+    const all = total(x)
+    const up = at > 0 && all ? 8 : 0
+    this.add(text(150, y + 18 - up, 280, 40, 27, C.text, x.t, { align: 'LEFT' }))
+    this.add(text(150, y + 56 - up, active ? 240 : 276, 32, 22, active ? CONFIG.accentText : C.label, info, { align: 'LEFT' }))
+    if (active) this.add(image(398, y + 56 - up, 32, 'eq.png'))
+    if (up) {
+      this.add(box(150, y + 88, 272, 6, 3, C.track))
+      this.add(box(150, y + 88, Math.max(6, Math.round((272 * at) / all)), 6, 3, CONFIG.accent))
+    }
+    this.add(touch(36, y, 408, 108, 'row', onClick))
+  },
+
+  at(x) {
+    return engine() ? engine().position(x) : savedAt(readJson('pos', {}), x)
   },
 
   play(index, shuffle) {

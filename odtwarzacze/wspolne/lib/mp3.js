@@ -54,8 +54,39 @@ function decode(b, from, to) {
   return s.trim()
 }
 
+// ID3 potrafi wstawić zero po każdym 0xff, tu je zdejmujemy
+function plainBytes(b) {
+  const out = new Uint8Array(b.length)
+  let n = 0
+  for (let i = 0; i < b.length; i++) {
+    out[n++] = b[i]
+    if (b[i] === 0xff && b[i + 1] === 0) i++
+  }
+  return out.slice(0, n)
+}
+
+// obrazek z ramki APIC (albo PIC w starym ID3v2.2): { type, data }
+function picture(b, v) {
+  const wide = b[0] === 1 || b[0] === 2
+  let p = 1
+  if (v === 2) p += 3
+  else {
+    while (p < b.length && b[p]) p++
+    p++
+  }
+  const type = b[p++]
+  if (wide) {
+    while (p + 1 < b.length && (b[p] || b[p + 1])) p += 2
+    p += 2
+  } else {
+    while (p < b.length && b[p]) p++
+    p++
+  }
+  return { type, data: b.slice(p) }
+}
+
 export function tags(b) {
-  const r = { start: 0, title: '', artist: '', album: '' }
+  const r = { start: 0, title: '', artist: '', album: '', cover: null }
   if (!starts(b, 0, 'ID3')) return r
   const v = b[3]
   const safe = (p) => (b[p] << 21) | (b[p + 1] << 14) | (b[p + 2] << 7) | b[p + 3]
@@ -64,6 +95,7 @@ export function tags(b) {
   let p = 10
   if (b[5] & 64 && v > 2) p += v === 4 ? safe(10) : 4 + ((b[10] << 24) | (b[11] << 16) | (b[12] << 8) | b[13])
   const head = v === 2 ? 6 : 10
+  let coverType = -1
   const want = v === 2 ? { TT2: 'title', TP1: 'artist', TAL: 'album' } : { TIT2: 'title', TPE1: 'artist', TALB: 'album' }
   while (p + head < end && p + head < b.length && b[p]) {
     const name = String.fromCharCode(b[p], b[p + 1], b[p + 2]) + (v === 2 ? '' : String.fromCharCode(b[p + 3]))
@@ -71,6 +103,17 @@ export function tags(b) {
       : v === 4 ? safe(p + 4) : ((b[p + 4] << 24) | (b[p + 5] << 16) | (b[p + 6] << 8) | b[p + 7]) >>> 0
     p += head
     if (want[name] && size > 1) r[want[name]] = decode(b, p, Math.min(p + size, b.length))
+    if ((name === 'APIC' || name === 'PIC') && size > 20 && p + size <= b.length && coverType !== 3) {
+      const flags = v === 4 ? b[p - 1] : 0
+      let body = b.subarray(p + (flags & 1 ? 4 : 0), p + size)
+      if (flags & 2 || (v < 4 && b[5] & 128)) body = plainBytes(body)
+      const x = picture(body, v)
+      // typ 3 to przednia okładka, inne bierzemy tylko w zastępstwie
+      if (coverType < 0 || x.type === 3) {
+        r.cover = x.data
+        coverType = x.type
+      }
+    }
     p += size
   }
   return r

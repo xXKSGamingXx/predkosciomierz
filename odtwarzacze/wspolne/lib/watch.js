@@ -1,14 +1,16 @@
 import * as hmUI from '@zos/ui'
 import { px } from '@zos/utils'
+import { CONFIG } from './config.js'
 import { Vibrator, VIBRATOR_SCENE_SHORT_LIGHT } from '@zos/sensor'
 import { setPageBrightTime, setWakeUpRelaunch } from '@zos/display'
 
 export const C = {
-  bg: 0x000000,
-  row: 0x1c1c1e,
+  bg: CONFIG.bg,
+  row: CONFIG.row,
+  active: CONFIG.active,
   circle: 0x333336,
   text: 0xffffff,
-  label: 0x999999,
+  label: 0xa7a7ae,
   track: 0x2c2c2e,
   warn: 0xff9f0a,
 }
@@ -46,7 +48,7 @@ export function text(x, y, w, h, size, color, value, option = {}) {
     text_style: option.wrap ? hmUI.text_style.WRAP : hmUI.text_style.ELLIPSIS,
     text: value,
   }
-  if (option.number) p.font = NUMBER_FONT
+  if (option.number || CONFIG.font) p.font = CONFIG.font || NUMBER_FONT
   return hmUI.createWidget(hmUI.widget.TEXT, p)
 }
 
@@ -111,6 +113,7 @@ export function capsule(x, y, w, h, label, color, press, onClick, ink = C.text) 
     color: ink,
     normal_color: color,
     press_color: press,
+    ...(CONFIG.font ? { font: CONFIG.font } : {}),
     click_func: () => {
       tick()
       onClick()

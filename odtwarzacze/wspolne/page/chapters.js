@@ -35,7 +35,7 @@ const view = {
     if (from > 0) more('Wcześniejsze', from - PER_PAGE)
     this.list.slice(from, from + PER_PAGE).forEach((c, i) => {
       const on = from + i === this.now
-      this.add(box(46, y, 388, 76, 38, C.row))
+      this.add(box(46, y, 388, 76, 22, on ? C.active : C.row))
       this.add(text(74, y, 236, 76, 26, on ? CONFIG.accent : C.text, c.name, { align: 'LEFT' }))
       this.add(text(314, y, 96, 76, 26, C.label, clock(c.d), { number: true }))
       this.add(
