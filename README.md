@@ -1,4 +1,4 @@
-# Prędkościomierz na Amazfit Active 2
+# Prędkościomierz na okrągły Amazfit Active 2
 
 Prędkość i maksymalna prędkość z GPS, w stylu apek Zepp OS. Są dwie części:
 
@@ -18,7 +18,7 @@ Zepp OS nie daje GPS zwykłym apkom w tle, dlatego liczenie po wyjściu działa 
 2. Zapisz kod QR w galerii.
 3. Wejdź na stronę zegarka w Zepp > Developer Mode > + > Scan i wybierz kod z galerii.
 
-Kody są na okrągły Active 2 (466 x 466). Paczki testowe mają wpisaną ważność 48 godzin, potem trzeba zbudować nowe.
+Ekran 466 x 466. Paczki testowe mają wpisaną ważność 48 godzin, potem trzeba zbudować nowe.
 
 **Strona w Treningu**
 

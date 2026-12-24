@@ -30,7 +30,7 @@
           ]
         }
       },
-      "platforms": [{ "st": "r" }, { "st": "s" }]
+      "platforms": [{ "st": "r" }]
     }
   },
   "i18n": {

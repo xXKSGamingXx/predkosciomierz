@@ -17,7 +17,7 @@
   "targets": {
     "default": {
       "module": { "page": { "pages": ["page/index"] } },
-      "platforms": [{ "st": "r" }, { "st": "s" }]
+      "platforms": [{ "st": "r" }]
     }
   },
   "i18n": {
