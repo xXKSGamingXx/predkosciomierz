@@ -20,6 +20,7 @@ public final class PilotService extends Service {
 
     private Server server;
     private Players players;
+    private Remote remote;
 
     static boolean wanted(Context c) {
         return c.getSharedPreferences(PREF, MODE_PRIVATE).getBoolean("on", false);
@@ -46,9 +47,11 @@ public final class PilotService extends Service {
                 .setOngoing(true)
                 .build());
         players = new Players(this);
+        remote = new Remote(this);
         server = new Server(Server.PORT, json -> {
             asked = System.currentTimeMillis();
-            return players.answer(json);
+            org.json.JSONObject q = new org.json.JSONObject(json);
+            return q.optString("app").equals("ekran") ? remote.answer(q) : players.answer(json);
         });
         try {
             server.start();
@@ -71,6 +74,8 @@ public final class PilotService extends Service {
         running = false;
         if (server != null) server.stop();
         if (players != null) players.close();
+        // bez serwera zegarek i tak nic nie zobaczy
+        ScreenService.stop(this);
         super.onDestroy();
     }
 

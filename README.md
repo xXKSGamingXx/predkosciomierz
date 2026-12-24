@@ -53,6 +53,10 @@ Czcionka cyfr to Zepp OS Number Condensed z [materiałów Zepp dla twórców](ht
 
 W folderze [klima](klima) jest osobna apka do sterowania klimatyzacją.
 
+## Ekran telefonu na zegarku
+
+W folderze [ekran](ekran) jest apka, która pokazuje na zegarku ekran telefonu na żywo i pozwala go dotykać.
+
 ## Muza i AudioPółka
 
 W folderze [odtwarzacze](odtwarzacze) są piloty do obu apek na telefonie, a w [pilot](pilot) apka na Androida, która je łączy.

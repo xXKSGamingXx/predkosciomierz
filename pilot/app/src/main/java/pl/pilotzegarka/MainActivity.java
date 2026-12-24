@@ -3,7 +3,12 @@ package pl.pilotzegarka;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -13,6 +18,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -31,16 +37,20 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
-/** Jeden ekran: włącznik, stan obu apek i bateria. */
+/** Jeden ekran: włącznik, podgląd ekranu, stan apek i bateria. */
 public final class MainActivity extends Activity {
     private static final long SEEN_MS = 30_000;
+    private static final int CAPTURE = 7;
+    private static final int PAIRING = 3;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refresh = this::refresh;
     private SharedPreferences pref;
     private boolean light;
     private int bg, card, text, soft, accent, line;
-    private TextView headline, detail, battery;
+    private TextView headline, detail, battery, preview, previewInfo, touch, touchInfo, forget;
+    private LinearLayout pairing;
+    private String pairingShown = "";
     private Switch power;
 
     @Override
@@ -84,7 +94,13 @@ public final class MainActivity extends Activity {
         page.setPadding(dp(20), dp(16), dp(20), dp(28));
         page.addView(top());
         page.addView(status(), space(18));
-        page.addView(heading("Apki"), space(26));
+        pairing = cardBox();
+        pairing.setVisibility(View.GONE);
+        pairingShown = "";
+        page.addView(pairing, space(14));
+        page.addView(heading("Ekran telefonu na zegarku"), space(26));
+        page.addView(screenCard(), space(10));
+        page.addView(heading("Muzyka i książki"), space(26));
         LinearLayout apps = cardBox();
         boolean first = true;
         for (Players.App a : Players.App.values()) {
@@ -95,7 +111,7 @@ public final class MainActivity extends Activity {
         page.addView(apps, space(10));
         page.addView(heading("Żeby działało przy zgaszonym ekranie"), space(26));
         page.addView(batteryCard(), space(10));
-        page.addView(label("Na zegarku otwórz Muzę albo AudioPółkę. Zepp musi działać w telefonie, tak jak do powiadomień.", 14, soft, false), space(22));
+        page.addView(label("Na zegarku otwórz Ekran, Muzę albo AudioPółkę. Zepp musi działać w telefonie, tak jak do powiadomień.", 14, soft, false), space(22));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -210,9 +226,7 @@ public final class MainActivity extends Activity {
         box.setPadding(dp(18), dp(16), dp(18), dp(18));
         box.addView(label("Bateria bez ograniczeń", 17, text, true));
         box.addView(label("Bez tego Android może uśpić Pilota i zablokować start muzyki z zegarka.", 14, soft, false), space(4));
-        battery = label("", 16, Color.WHITE, true);
-        battery.setGravity(Gravity.CENTER);
-        battery.setMinHeight(dp(50));
+        battery = action();
         battery.setOnClickListener(v -> {
             if (unlimited()) return;
             try {
@@ -244,17 +258,130 @@ public final class MainActivity extends Activity {
         } else {
             boolean seen = System.currentTimeMillis() - PilotService.asked < SEEN_MS;
             headline.setText(seen ? "Zegarek połączony" : "Włączony");
-            detail.setText(seen ? "Możesz schować telefon." : "Czeka na zegarek.");
+            detail.setText(!seen ? "Czeka na zegarek." : ScreenService.me != null ? "Nie blokuj telefonu, włącz tryb kieszeni w menu na zegarku." : "Możesz schować telefon.");
         }
         boolean free = unlimited();
         battery.setText(free ? "Ustawione" : "Pozwól");
-        battery.setTextColor(free ? soft : light ? Color.WHITE : 0xFF17112B);
-        battery.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), round(free ? line : accent, 25), null));
+        paint(battery, !free);
         battery.setClickable(!free);
+        boolean sees = ScreenService.me != null;
+        preview.setText(sees ? "Wyłącz podgląd" : "Włącz podgląd");
+        paint(preview, !sees);
+        previewInfo.setText(sees ? "Zegarek widzi ekran tego telefonu, dopóki go nie zablokujesz." : "Android zapyta o zgodę za każdym razem. Wybierz cały ekran.");
+        boolean touches = TouchService.me != null;
+        touch.setText(touches ? "Włączone" : "Włącz w ustawieniach");
+        paint(touch, !touches);
+        touchInfo.setText(touches ? "Możesz dotykać telefonu z zegarka i włączyć tryb kieszeni."
+                : "Wybierz „Pilot: dotyk z zegarka”. Gdy Android to blokuje: informacje o apce Pilot, trzy kropki, zezwól na ustawienia z ograniczeniami.");
+        forget.setVisibility(Remote.paired(this) ? View.VISIBLE : View.GONE);
+        showPairing();
         handler.postDelayed(refresh, 1500);
     }
 
+    // ---------- ekran na zegarku ----------
+    private View screenCard() {
+        LinearLayout box = cardBox();
+        box.setPadding(dp(18), dp(16), dp(18), dp(18));
+        box.addView(label("Podgląd ekranu", 17, text, true));
+        previewInfo = label("", 14, soft, false);
+        box.addView(previewInfo, space(4));
+        preview = action();
+        preview.setOnClickListener(v -> {
+            if (ScreenService.me != null) {
+                ScreenService.stop(this);
+            } else {
+                if (!PilotService.wanted(this)) power.setChecked(true);
+                MediaProjectionManager m = getSystemService(MediaProjectionManager.class);
+                startActivityForResult(Build.VERSION.SDK_INT >= 34
+                        ? m.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+                        : m.createScreenCaptureIntent(), CAPTURE);
+            }
+            handler.removeCallbacks(refresh);
+            handler.postDelayed(refresh, 300);
+        });
+        box.addView(preview, space(14));
+        box.addView(label("Dotykanie z zegarka", 17, text, true), space(22));
+        touchInfo = label("", 14, soft, false);
+        box.addView(touchInfo, space(4));
+        touch = action();
+        touch.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        box.addView(touch, space(14));
+        forget = label("Rozłącz zegarek", 14, accent, true);
+        forget.setGravity(Gravity.CENTER);
+        forget.setMinHeight(dp(48));
+        forget.setOnClickListener(v -> {
+            Remote.forget(this);
+            refresh();
+        });
+        box.addView(forget, space(6));
+        return box;
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == CAPTURE && result == RESULT_OK && data != null) ScreenService.start(this, result, data);
+    }
+
+    /** Zegarek prosi o parowanie: powiadomienie, a w otwartej apce karta z kodem. */
+    static void call(Context c, Remote.Ask a) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("parowanie", "Łączenie z zegarkiem", NotificationManager.IMPORTANCE_HIGH));
+        nm.notify(PAIRING, new Notification.Builder(c, "parowanie")
+                .setSmallIcon(R.drawable.ic_stat)
+                .setContentTitle("Zegarek chce widzieć ekran")
+                .setContentText("Kod " + a.code + ". Dotknij, żeby zdecydować.")
+                .setContentIntent(PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
+                .setAutoCancel(true)
+                .setTimeoutAfter(120_000)
+                .build());
+    }
+
+    private void showPairing() {
+        Remote.Ask a = Remote.ask;
+        String id = a != null && a.open() ? a.id : "";
+        if (id.equals(pairingShown)) return;
+        pairingShown = id;
+        pairing.removeAllViews();
+        pairing.setVisibility(id.isEmpty() ? View.GONE : View.VISIBLE);
+        if (id.isEmpty()) return;
+        pairing.setPadding(dp(18), dp(16), dp(18), dp(18));
+        pairing.addView(label("Zegarek chce widzieć ekran", 17, text, true));
+        pairing.addView(label("Pozwól tylko wtedy, gdy na zegarku jest ten sam kod.", 14, soft, false), space(4));
+        TextView code = label(a.code, 40, text, true);
+        code.setLetterSpacing(0.2f);
+        code.setGravity(Gravity.CENTER);
+        pairing.addView(code, space(10));
+        LinearLayout both = row();
+        for (boolean yes : new boolean[] {false, true}) {
+            TextView b = action();
+            b.setText(yes ? "Pozwól" : "Odrzuć");
+            paint(b, yes);
+            b.setOnClickListener(v -> {
+                Remote.decide(this, a, yes);
+                getSystemService(NotificationManager.class).cancel(PAIRING);
+                refresh();
+            });
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            if (yes) p.leftMargin = dp(10);
+            both.addView(b, p);
+        }
+        pairing.addView(both, space(12));
+    }
+
     // ---------- klocki ----------
+    private TextView action() {
+        TextView t = label("", 16, Color.WHITE, true);
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(dp(50));
+        return t;
+    }
+
+    private void paint(TextView t, boolean strong) {
+        t.setTextColor(strong ? light ? Color.WHITE : 0xFF17112B : soft);
+        t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), round(strong ? accent : line, 25), null));
+    }
+
     private LinearLayout column() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);

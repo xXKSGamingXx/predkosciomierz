@@ -1,0 +1,31 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 27489,
+    "appName": "Ekran",
+    "appType": "app",
+    "version": { "code": 1, "name": "1.0.0" },
+    "icon": "icon.png",
+    "vender": "ekran",
+    "description": "Ekran telefonu na zegarku i sterowanie nim"
+  },
+  "permissions": ["device:os.ble", "device:os.local_storage"],
+  "runtime": {
+    "apiVersion": { "compatible": "4.0", "target": "4.2", "minVersion": "4.0" }
+  },
+  "debug": false,
+  "targets": {
+    "default": {
+      "module": {
+        "page": { "pages": ["page/index"] },
+        "app-side": { "path": "app-side/index" }
+      },
+      "platforms": [{ "st": "r" }]
+    }
+  },
+  "i18n": {
+    "pl-PL": { "appName": "Ekran" },
+    "en-US": { "appName": "Ekran" }
+  },
+  "defaultLanguage": "en-US"
+}
