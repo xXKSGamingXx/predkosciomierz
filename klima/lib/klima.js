@@ -68,7 +68,7 @@ export function describe(d) {
 
 export function summary(list, via) {
   const on = list.filter((d) => d.on && d.s.Pow).length
-  const end = via === 'vpn' ? ' · VPN' : ''
+  const end = via === 'vpn' ? ' · VPN' : via === 'dom' ? ' · dom' : ''
   if (!list.length) return 'Serwer nie widzi klim'
   if (list.every((d) => !d.on)) return 'Klimy nie odpowiadają'
   return (on ? on + ' z ' + list.length + ' włączone' : 'Wszystkie wyłączone') + end
@@ -102,5 +102,39 @@ export class Pending {
       }
       return { ...d, s }
     })
+  }
+}
+
+// Co wiemy o połączeniu z domem:
+// load pierwsze łączenie, long to samo, ale już długo, ok działa,
+// slow działało, a teraz nie odpowiada, bad błąd, retry błąd i kolejna próba.
+export class Link {
+  constructor(longMs = 0) {
+    this.longMs = longMs
+    this.start(0, -1e9)
+  }
+
+  // świeża odpowiedź na innym ekranie znaczy, że tunel jeszcze stoi
+  start(now, lastOk, freshMs = 10000) {
+    this.connected = now - lastOk < freshMs
+    this.error = ''
+    this.begun = now
+    this.asked = 0
+  }
+
+  ask(now) {
+    this.asked = now
+  }
+
+  done(error) {
+    this.asked = 0
+    this.error = error || ''
+    this.connected = !error
+  }
+
+  phase(now, slowMs = 1500) {
+    if (this.connected) return this.asked && now - this.asked > slowMs ? 'slow' : 'ok'
+    if (this.error) return this.asked ? 'retry' : 'bad'
+    return this.longMs && now - this.begun > this.longMs ? 'long' : 'load'
   }
 }

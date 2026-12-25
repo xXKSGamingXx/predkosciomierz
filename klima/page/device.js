@@ -1,5 +1,6 @@
 import { BasePage } from '@zeppos/zml/base-page'
 import { MODES, Pending, clampTemp, describe, modeOf } from '../lib/klima.js'
+import { FULL, createSignal, during } from '../lib/signal.js'
 import {
   C, ask, box, boxOf, bye, errorText, image, keepAwake, load, save, setMore, setText, setVisible, showError, text, touch,
 } from '../lib/watch.js'
@@ -34,6 +35,15 @@ const control = {
     this.name = text(110, 26, 260, 42, 30, C.text, '')
     this.info = text(90, 66, 300, 32, 24, C.label, '')
 
+    this.ui = false
+    this.signal = createSignal(FULL, () => this.refresh())
+    this.resume()
+  },
+
+  // przyciski pojawiają się dopiero, gdy wiadomo, co z domem
+  build() {
+    if (this.ui) return
+    this.ui = true
     this.minus = this.circle(34, 128, 84, 'minus', () => this.step(-1))
     this.plus = this.circle(362, 128, 84, 'plus', () => this.step(1))
     this.temp = text(124, 98, 232, 136, 136, C.text, '--', { number: true })
@@ -60,8 +70,6 @@ const control = {
     this.note = box(30, 150, 420, 180, 40, 0x3a2a10)
     this.noteText = text(56, 158, 368, 164, 24, C.warn, '', { wrap: true })
     this.showNote('')
-    this.draw()
-    this.resume()
   },
 
   circle(x, y, size, icon, onClick) {
@@ -81,14 +89,24 @@ const control = {
     return d || { mac: this.mac, name: '', on: false, s: {} }
   },
 
+  // zmieniło się połączenie
+  refresh() {
+    if (this.signal.phase() === 'load') setText(this.name, this.now().name)
+    else {
+      this.build()
+      this.draw()
+    }
+  },
+
   draw() {
+    if (!this.ui) return
     const d = this.now()
     const s = d.s
     const on = d.on && !!s.Pow
     const mode = modeOf(s.Mod)
     const accent = on ? mode.color : C.circle
     setText(this.name, d.name)
-    setText(this.info, describe(d).replace(/ \d+°$/, ''))
+    setText(this.info, during(this.signal.phase(), describe(d).replace(/ \d+°$/, '')))
     setMore(this.temp, { color: on ? C.text : C.label, text: d.on && s.SetTem ? String(s.SetTem) : '--' })
     setText(this.room, d.on && s.TemSen !== undefined ? 'W pokoju ' + s.TemSen + '°' : '')
     this.modes.forEach((c, i) => this.paint(c, on && MODES[i].id === mode.id ? mode.color : C.circle))
@@ -133,24 +151,25 @@ const control = {
       if (r.error) {
         this.pending.drop(this.mac)
         this.draw()
-        this.showNote(errorText(r))
-      } else this.showNote('')
+        if (this.ui) this.showNote(errorText(r))
+      } else if (this.ui) this.showNote('')
     })
   },
 
   poll() {
     if (this.busy) return
     this.busy = true
+    this.signal.asked()
     ask(this.page, { method: 'klima.state', who: WHO, host: this.host }).then((r) => {
       this.busy = false
       if (this.closed) return
-      if (r.error) {
-        this.showNote(errorText(r))
-        return
+      if (!r.error) {
+        this.list = r.devices
+        save('list', r.devices)
+        save('via', r.via)
       }
-      this.list = r.devices
-      save('list', r.devices)
-      this.showNote('')
+      this.signal.done(r)
+      this.showNote(r.error ? errorText(r) : '')
       this.draw()
     })
   },
@@ -165,18 +184,22 @@ const control = {
     if (this.closed) return
     clearInterval(this.timer)
     this.timer = setInterval(() => this.poll(), POLL_MS)
+    // drugie kółko tylko wtedy, gdy przycisków jeszcze nie ma
+    if (!this.ui) this.signal.start()
     this.poll()
   },
 
   pause() {
     this.flush()
     clearInterval(this.timer)
+    this.signal.stop()
   },
 
   close() {
     this.flush()
     this.closed = true
     clearInterval(this.timer)
+    if (this.signal) this.signal.stop()
     bye(this.page, WHO)
   },
 }
@@ -206,7 +229,7 @@ Page(
       control.pause()
     },
     onResume() {
-      if (control.note) control.resume()
+      if (control.signal) control.resume()
     },
     onDestroy() {
       control.close()

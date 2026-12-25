@@ -1,5 +1,6 @@
 import * as hmUI from '@zos/ui'
 import { createGlance, headline, openApp, openUnit } from '../lib/glance.js'
+import { FULL } from '../lib/signal.js'
 import { describe, modeOf, summary } from '../lib/klima.js'
 import { C, box, boxOf, capsule, guard, image, setMore, setSrc, setText, text, touch } from '../lib/watch.js'
 
@@ -43,11 +44,14 @@ function tile(d, x, y) {
   return { ...w, spot: [x + 12, y + 12], all: Object.values(w).concat(taps) }
 }
 
-function place(list) {
-  const now = list.map((d) => d.mac).join()
+function place(list, loading) {
+  const now = loading ? 'load' : list.map((d) => d.mac).join()
   if (key === now) return
   key = now
   tiles.forEach((t) => t.all.forEach((w) => hmUI.deleteWidget(w)))
+  tiles = []
+  setText(more, '')
+  if (loading) return
   const n = list.length
   tiles = list
     .slice(0, MAX)
@@ -57,7 +61,7 @@ function place(list) {
 }
 
 function draw(v) {
-  place(v.list)
+  place(v.list, v.phase === 'load')
   setText(status, headline(v, summary))
   tiles.forEach((t, i) => {
     const d = v.list[i]
@@ -79,7 +83,7 @@ SecondaryWidget({
     status = text(100, 60, 280, 30, 22, C.label, '')
     more = text(140, 414, 200, 28, 20, C.label, '')
     touch(120, 18, 240, 76, 'head', openApp)
-    glance = createGlance(guard(draw))
+    glance = createGlance(FULL, guard(draw))
     glance.resume()
   }),
   onResume: guard(() => glance && glance.resume()),

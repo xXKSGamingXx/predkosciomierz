@@ -24,11 +24,13 @@ function unit(d, x, width) {
   return { ...w, cx, all: Object.values(w).concat(tap) }
 }
 
-function place(list) {
-  const now = list.map((d) => d.mac).join()
+function place(list, loading) {
+  const now = loading ? 'load' : list.map((d) => d.mac).join()
   if (key === now) return
   key = now
   units.forEach((u) => u.all.forEach((w) => hmUI.deleteWidget(w)))
+  units = []
+  if (loading) return
   const shown = list.slice(0, MAX)
   const width = Math.min(130, Math.floor((W - 24) / Math.max(1, shown.length)))
   const left = Math.round((W - width * shown.length) / 2)
@@ -37,8 +39,9 @@ function place(list) {
 }
 
 function draw(v) {
-  place(v.list)
-  setText(status, headline(v, summary))
+  place(v.list, v.phase === 'load')
+  // na karcie jest mało miejsca
+  setText(status, headline(v, summary).replace('Wszystkie wyłączone', 'Wyłączone'))
   units.forEach((u, i) => {
     const d = v.list[i]
     if (!d) return
@@ -57,7 +60,10 @@ AppWidget({
     text(26, 16, 110, 44, 30, C.text, 'Klima', { align: 'LEFT' })
     status = text(136, 16, W - 162, 44, 22, C.label, '', { align: 'RIGHT' })
     touch(Math.round((W - 380) / 2), 8, 380, 60, 'top', openApp)
-    glance = createGlance(guard(draw))
+    glance = createGlance(
+      { dot: [116, 32], ring: [W / 2 - 32, 74, 64, 'loads_'], title: [W / 2 - 140, 146, 280, 36, 24] },
+      guard(draw)
+    )
     glance.resume()
   }),
   onResume: guard(() => glance && glance.resume()),

@@ -2,6 +2,7 @@ import * as hmUI from '@zos/ui'
 import { push } from '@zos/router'
 import { BasePage } from '@zeppos/zml/base-page'
 import { Pending, describe, modeOf, summary } from '../lib/klima.js'
+import { FULL, createSignal, during } from '../lib/signal.js'
 import {
   C, ask, box, boxOf, bye, capsule, errorText, image, keepAwake, load, save, setMore, setSrc, setText, setVisible, showError, text, touch,
 } from '../lib/watch.js'
@@ -16,7 +17,7 @@ const home = {
     this.page = page
     this.closed = false
     this.busy = false
-    this.fresh = false
+    this.via = load('via', '')
     this.pending = new Pending()
     this.rows = []
     this.footer = []
@@ -27,12 +28,12 @@ const home = {
 
     box(0, 0, 480, 480, 0, C.bg)
     text(120, 28, 240, 44, 34, C.text, 'Klima')
-    this.status = text(80, 74, 320, 34, 24, C.label, 'Łączę z domem…')
+    this.status = text(80, 74, 320, 34, 24, C.label, '')
     this.message = text(50, 112, 380, 184, 24, C.warn, '', { wrap: true })
-    this.retry = capsule(110, 300, 260, 64, 'Spróbuj ponownie', 0x0a6fd8, 0x074f9a, () => this.poll())
+    this.retry = capsule(110, 300, 260, 64, 'Spróbuj ponownie', 0x0a6fd8, 0x074f9a, () => this.again())
     this.address = capsule(130, 376, 220, 60, 'Adres serwera', C.circle, 0x242426, () => this.openServer())
     this.showMessage('')
-    if (this.list.length) this.draw()
+    this.signal = createSignal(FULL, () => this.refresh())
     this.resume()
   },
 
@@ -41,8 +42,10 @@ const home = {
     this.host = load('host', '')
     clearInterval(this.timer)
     this.timer = setInterval(() => this.poll(), POLL_MS)
-    if (this.host) this.poll()
-    else {
+    if (this.host) {
+      this.signal.start()
+      this.poll()
+    } else {
       setText(this.status, '')
       this.showMessage('Podaj adres serwera Klima, ten sam co w przeglądarce.')
     }
@@ -50,15 +53,36 @@ const home = {
 
   pause() {
     clearInterval(this.timer)
+    this.signal.stop()
   },
 
   openServer() {
     push({ url: 'page/server' })
   },
 
+  // po błędzie, na życzenie: od nowa z kółkiem
+  again() {
+    this.showMessage('')
+    this.signal.start(true)
+    if (this.busy) this.signal.asked()
+    this.poll()
+  },
+
+  // zmieniło się połączenie
+  refresh() {
+    const phase = this.signal.phase()
+    if (phase === 'load') {
+      this.clearRows()
+      this.showMessage('')
+      setText(this.status, '')
+    } else if (phase === 'ok' || phase === 'slow') this.draw()
+    else setText(this.status, during(phase, 'Brak połączenia'))
+  },
+
   poll() {
     if (this.busy || !this.host) return
     this.busy = true
+    this.signal.asked()
     ask(this.page, { method: 'klima.state', who: WHO, host: this.host }).then((r) => {
       this.busy = false
       if (this.closed) return
@@ -68,17 +92,17 @@ const home = {
       }
       this.list = r.devices
       this.via = r.via
-      this.fresh = true
       save('list', r.devices)
+      save('via', r.via)
       this.showMessage('')
+      this.signal.done(r)
       this.draw()
     })
   },
 
   offline(r) {
-    this.fresh = false
     this.clearRows()
-    setText(this.status, 'Brak połączenia')
+    this.signal.done(r)
     this.showMessage(errorText(r))
   },
 
@@ -127,7 +151,7 @@ const home = {
   draw() {
     const list = this.pending.apply(this.list, Date.now())
     if (this.key !== list.map((d) => d.mac).join()) this.build(list)
-    setText(this.status, this.fresh ? summary(list, this.via) : 'Łączę z domem…')
+    setText(this.status, during(this.signal.phase(), summary(list, this.via)))
     list.forEach((d, i) => {
       const row = this.rows[i]
       const on = d.on && !!d.s.Pow
@@ -164,6 +188,7 @@ const home = {
   close() {
     this.closed = true
     clearInterval(this.timer)
+    if (this.signal) this.signal.stop()
     bye(this.page, WHO)
   },
 }
@@ -178,7 +203,7 @@ Page(
       }
     },
     onResume() {
-      if (home.status) home.resume()
+      if (home.signal) home.resume()
     },
     onPause() {
       home.pause()

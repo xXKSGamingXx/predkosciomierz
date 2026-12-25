@@ -5,7 +5,10 @@ Sterowanie klimatyzacją Gree z okrągłego Amazfit Active 2 przez własny serwe
 ![Podgląd](podglad.png)
 
 - lista klim z temperaturą w pokoju, włączanie jednym dotknięciem, wyłączenie wszystkich
+- kółko podczas łączenia, potem kropka: zielona działa, mrugająca łączy ponownie, pomarańczowa brak połączenia
 - temperatura, tryb, nawiew, cichy, turbo, wahanie, ekran klimy
+
+![Łączenie](laczenie.png)
 
 ## Obok tarczy
 
@@ -20,7 +23,7 @@ Gdy zegarek ma tam łączność z telefonem, przyciski działają na miejscu. Gd
 
 Zegarek > Bluetooth > Zepp w telefonie > sieć telefonu > serwer.
 
-- z [Pilotem](../pilot) w telefonie: sam sprawdza, czy jesteś w domu. Poza domem łączy się przez OpenVPN na czas korzystania z Klimy i rozłącza po wyjściu. Na zegarku widać wtedy dopisek VPN.
+- z [Pilotem](../pilot) w telefonie: sam sprawdza, czy jesteś w domu. Poza domem łączy się przez OpenVPN na czas korzystania z Klimy i rozłącza po wyjściu. Na zegarku widać dopisek „dom” albo „VPN”.
 - bez Pilota: telefon w domowym Wi-Fi albo z włączonym OpenVPN, który obejmuje cały telefon (np. OpenVPN Connect)
 - albo działająca na telefonie apka Klima, przez jej własny VPN (`127.0.0.1:38221`)
 
@@ -30,7 +33,7 @@ Adres serwera wpisuje się raz na zegarku. Bez portu przyjmowany jest 3002. Adre
 
 Zepp > Developer Mode > + > Scan i ten kod:
 
-![QR](../instalacja/qr-klima-1.2.0.png)
+![QR](../instalacja/qr-klima-1.3.0.png)
 
 ## Kod
 

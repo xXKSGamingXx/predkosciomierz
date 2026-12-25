@@ -1,11 +1,15 @@
 import { push } from '@zos/router'
 import { Pending } from './klima.js'
+import { createSignal, during } from './signal.js'
 import { ask, bye, load, save } from './watch.js'
 
 // Wspólna część ekranów przy tarczy: pełnego i karty.
 // Zegarek nie obiecuje tam połączenia z telefonem. Gdy telefon odpowiada, klima
 // przełącza się na miejscu. Gdy nie, otwiera się apka i ona wykonuje polecenie.
-const PROBE_MS = 15000
+// zestawienie VPN może potrwać
+const PROBE_MS = 25000
+// tyle kręci się samo kółko, potem widać ostatni stan i można otworzyć apkę
+const LONG_MS = 8000
 const WAIT_MS = 2500
 const POLL_MS = 8000
 
@@ -16,7 +20,7 @@ const WHO = 'bok'
 export const openApp = () => push({ url: 'page/index' })
 export const openUnit = (mac) => push({ url: 'page/device', params: JSON.stringify({ mac }) })
 
-export function createGlance(draw) {
+export function createGlance(place, draw) {
   let round = 0 // odpowiedzi sprzed zejścia z ekranu już nas nie obchodzą
   let timer
   let live = false
@@ -24,11 +28,13 @@ export function createGlance(draw) {
   let error = ''
   let host = ''
   let list = []
+  let via = ''
   let tapped = false
   const pending = new Pending()
 
   const units = () => pending.apply(list, Date.now())
-  const show = () => draw({ list: units(), live, error, host })
+  const signal = createSignal({ ...place, longMs: LONG_MS }, () => show())
+  const show = () => draw({ list: units(), via, error, host, phase: host ? signal.phase() : '' })
 
   function take(r, mine) {
     if (mine !== round) return false
@@ -40,13 +46,17 @@ export function createGlance(draw) {
   function check() {
     if (probe || !host) return
     const mine = round
+    signal.asked()
     probe = ask(phone, { method: 'klima.state', who: WHO, host }, PROBE_MS).then((r) => {
       if (!take(r, mine)) return false
       probe = null
       if (!r.error) {
         list = r.devices
+        via = r.via
         save('list', list)
+        save('via', via)
       }
+      signal.done(r)
       show()
       return live
     })
@@ -73,14 +83,17 @@ export function createGlance(draw) {
       tapped = false
       host = load('host', '')
       list = load('list', [])
+      via = load('via', '')
       clearInterval(timer)
       timer = setInterval(check, POLL_MS)
-      show()
+      if (!host) return show()
+      signal.start()
       check()
     },
 
     pause() {
       round++
+      signal.stop()
       if (!timer) return
       clearInterval(timer)
       timer = null
@@ -111,7 +124,7 @@ export function createGlance(draw) {
 
 export function headline(v, summary) {
   if (!v.host) return 'Podaj adres w aplikacji'
-  if (v.error === 'phone') return 'Otwórz Zepp w telefonie'
-  if (v.error) return 'Nie widzę domu'
-  return v.list.length ? summary(v.list) : 'Łączę…'
+  if (v.phase === 'load') return ''
+  const usual = v.error === 'phone' ? 'Otwórz Zepp w telefonie' : v.error ? 'Nie widzę domu' : summary(v.list, v.via)
+  return during(v.phase, usual)
 }
