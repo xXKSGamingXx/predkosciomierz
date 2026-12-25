@@ -57,6 +57,10 @@ W folderze [klima](klima) jest osobna apka do sterowania klimatyzacją.
 
 W folderze [ekran](ekran) jest apka, która pokazuje na zegarku ekran telefonu na żywo i steruje filmem.
 
+## Tarcza
+
+W folderze [tarcza](tarcza) jest klasyczna tarcza ze wskazówkami i godziną cyframi w małym kółku.
+
 ## Muza i AudioPółka
 
 W folderze [odtwarzacze](odtwarzacze) są piloty do obu apek na telefonie, a w [pilot](pilot) apka na Androida, która je łączy.
