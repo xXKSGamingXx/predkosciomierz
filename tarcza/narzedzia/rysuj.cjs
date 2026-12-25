@@ -73,9 +73,9 @@ const SPACING = 1.7
 ;(async () => {
   const browser = await chromium.launch()
   const page = await browser.newPage()
-  const css = `<style>${[400, 500].map((w) => `@font-face{font-family:P;font-weight:${w};src:url(data:font/woff2;base64,${font(w)})}`).join('')}
+  const css = `<style>${[400].map((w) => `@font-face{font-family:P;font-weight:${w};src:url(data:font/woff2;base64,${font(w)})}`).join('')}
     body{margin:0}text{font-family:P;text-rendering:geometricPrecision;font-kerning:none}</style>`
-  const load = () => page.evaluate(() => Promise.all([document.fonts.load('400 20px P', 'A1'), document.fonts.load('500 20px P', 'A1')]))
+  const load = () => page.evaluate(() => Promise.all([document.fonts.load('400 20px P', 'A1')]))
   const save = async (name, [w, h, body]) => {
     await page.setViewportSize({ width: w, height: h })
     await page.setContent(`${css}<svg xmlns="http://www.w3.org/2000/svg" style="display:block" width="${w}" height="${h}">${body}</svg>`)
@@ -110,8 +110,8 @@ const SPACING = 1.7
   for (const i in MONTHS) await save('m' + i, [80, 28, await word(MONTHS[i], 77 - (await width(MONTHS[i])), 24, '#dedede')])
   for (const i of range(10)) {
     await save('d' + i, [18, 28, `<text x="0.660" y="24" font-size="28" fill="#d02848">${i}</text>`])
-    await save('g' + i, [23, 34, `<text x="${(23 - (await advance('' + i, 36, 500))) / 2}" y="30" font-size="36" font-weight="500" fill="#fff">${i}</text>`])
+    await save('g' + i, [23, 34, `<text x="${(23 - (await advance('' + i, 36))) / 2}" y="30" font-size="36" fill="#ccc">${i}</text>`])
   }
-  await save('dwukropek', [12, 34, '<circle cx="6" cy="13" r="2.500" fill="#fff"/><circle cx="6" cy="27" r="2.500" fill="#fff"/>'])
+  await save('dwukropek', [12, 34, '<circle cx="6" cy="13" r="2.300" fill="#ccc"/><circle cx="6" cy="27" r="2.300" fill="#ccc"/>'])
   await browser.close()
 })()

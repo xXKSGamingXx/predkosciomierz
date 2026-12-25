@@ -12,7 +12,7 @@ Podgląd jest z symulacji na komputerze. Po prawej wersja na zawsze włączony e
 
 ## Instalacja
 
-Kod QR: [qr-tarcza-1.1.0.png](../instalacja/qr-tarcza-1.0.0.png), wgranie jak w [głównym opisie](../README.md#wgranie-samym-telefonem).
+Kod QR: [qr-tarcza-1.1.1.png](../instalacja/qr-tarcza-1.0.0.png), wgranie jak w [głównym opisie](../README.md#wgranie-samym-telefonem).
 
 ## Obrazki
 
