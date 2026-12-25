@@ -55,15 +55,12 @@ const clip = `<clipPath id="k"><circle cx="${C}" cy="${C}" r="233"/></clipPath>`
 const face = (body) => [466, 466, `${clip}<g clip-path="url(#k)"><rect width="466" height="466" fill="#000"/>${body}</g>`]
 
 const images = {
-  tlo: face(marks('#999', '#666') + ring),
-  tlo_aod: face(marks('#666') + `<circle cx="${C}" cy="${DIAL}" r="76" fill="none" stroke="#2c2c2c" stroke-width="1.5"/>`),
+  tlo: face(marks('#999', '#666') + ring + clock('#666')),
+  tlo_aod: face(marks('#666') + `<circle cx="${C}" cy="${DIAL}" r="76" fill="none" stroke="#2c2c2c" stroke-width="1.5"/>` + clock('#555')),
   // środek obrotu wskazówek: 15,220
   godz: sprite(30, 240, 15, 220, hand(152, 84.8)),
   min: sprite(30, 240, 15, 220, '<circle r="16.200" fill="#000"/>' + hand(208, 141) + '<circle r="12.100" fill="#fff"/>'),
   sek: sprite(30, 240, 15, 220, `<rect x="-1" y="-220" width="2" height="220" fill="${RED}"/><circle r="6.150" fill="#f02e53"/><circle r="2" fill="#fff"/>`),
-  // zakrywa wskazówki w środku kółka
-  szyba: sprite(142, 142, 71, 71, `<circle r="70" fill="#000"/><g transform="translate(${-C} ${-DIAL})">${clock('#666')}</g>`),
-  szyba_aod: sprite(142, 142, 71, 71, `<circle r="70" fill="#000"/><g transform="translate(${-C} ${-DIAL})">${clock('#555')}</g>`),
 }
 
 const DAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']

@@ -1,5 +1,5 @@
 // Klasyczna tarcza z godziną cyframi w małym kółku.
-// Kolejność ma znaczenie: kółko leży nad wskazówkami, żeby cyfry było widać zawsze.
+// Kolejność ma znaczenie: wskazówki rysują się na końcu, więc idą nad kółkiem jak w oryginale.
 const CENTER = 233
 const PIVOT = { x: 15, y: 220 } // środek obrotu w obrazku wskazówki
 const TIME = { x: 181, y: 340 }
@@ -25,9 +25,7 @@ function hand(kind, path, show_level) {
 }
 
 function draw(suffix, show_level) {
-  const image = (x, y, w, h, src) => hmUI.createWidget(hmUI.widget.IMG, { x, y, w, h, src, show_level })
-
-  image(0, 0, 466, 466, 'tlo' + suffix + '.png')
+  hmUI.createWidget(hmUI.widget.IMG, { x: 0, y: 0, w: 466, h: 466, src: 'tlo' + suffix + '.png', show_level })
   hmUI.createWidget(hmUI.widget.IMG_WEEK, { x: 193, y: 105, ...same('week', DAYS), show_level })
   hmUI.createWidget(hmUI.widget.IMG_DATE, {
     month_startX: 162,
@@ -46,10 +44,6 @@ function draw(suffix, show_level) {
     show_level,
   })
 
-  hand('hour', 'godz.png', show_level)
-  hand('minute', 'min.png', show_level)
-
-  image(162, 266, 142, 142, 'szyba' + suffix + '.png')
   hmUI.createWidget(hmUI.widget.IMG_TIME, {
     hour_zero: 1,
     hour_startX: TIME.x,
@@ -66,6 +60,9 @@ function draw(suffix, show_level) {
     minute_align: hmUI.align.LEFT,
     show_level,
   })
+
+  hand('hour', 'godz.png', show_level)
+  hand('minute', 'min.png', show_level)
 }
 
 WatchFace({

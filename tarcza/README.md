@@ -6,13 +6,13 @@ Tarcza na okrągłego Amazfit Active 2 w stylu tej domyślnej: rzymskie XII, III
 
 Podgląd jest z symulacji na komputerze. Po prawej wersja na zawsze włączony ekran.
 
-- Wskazówki przechodzą pod kółkiem, więc cyfr nie zasłaniają.
+- Wskazówki idą nad kółkiem, tak jak w oryginale.
 - Format 12 lub 24 godziny bierze się z ustawień zegarka.
 - Na zawsze włączonym ekranie tło jest czarne, a sekundnika nie ma.
 
 ## Instalacja
 
-Kod QR: [qr-tarcza-1.1.1.png](../instalacja/qr-tarcza-1.0.0.png), wgranie jak w [głównym opisie](../README.md#wgranie-samym-telefonem).
+Kod QR: [qr-tarcza-1.1.2.png](../instalacja/qr-tarcza-1.1.2.png), wgranie jak w [głównym opisie](../README.md#wgranie-samym-telefonem).
 
 ## Obrazki
 
