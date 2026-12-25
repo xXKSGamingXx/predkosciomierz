@@ -4,7 +4,7 @@
     "appId": 27490,
     "appName": "Klasyczna z cyframi",
     "appType": "watchface",
-    "version": { "code": 1, "name": "1.0.0" },
+    "version": { "code": 2, "name": "1.1.0" },
     "icon": "icon.png",
     "cover": ["cover.png"],
     "vender": "tarcza",

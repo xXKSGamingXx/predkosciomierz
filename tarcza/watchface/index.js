@@ -2,7 +2,7 @@
 // Kolejność ma znaczenie: kółko leży nad wskazówkami, żeby cyfry było widać zawsze.
 const CENTER = 233
 const PIVOT = { x: 15, y: 220 } // środek obrotu w obrazku wskazówki
-const TIME = { x: 173, y: 317 }
+const TIME = { x: 181, y: 340 }
 
 const list = (name, count) => Array.from({ length: count }, (_, i) => name + i + '.png')
 const DAYS = list('t', 7) // od poniedziałku
@@ -28,17 +28,17 @@ function draw(suffix, show_level) {
   const image = (x, y, w, h, src) => hmUI.createWidget(hmUI.widget.IMG, { x, y, w, h, src, show_level })
 
   image(0, 0, 466, 466, 'tlo' + suffix + '.png')
-  hmUI.createWidget(hmUI.widget.IMG_WEEK, { x: 195, y: 108, ...same('week', DAYS), show_level })
+  hmUI.createWidget(hmUI.widget.IMG_WEEK, { x: 193, y: 105, ...same('week', DAYS), show_level })
   hmUI.createWidget(hmUI.widget.IMG_DATE, {
-    month_startX: 175,
-    month_startY: 152,
+    month_startX: 162,
+    month_startY: 149,
     month_is_character: true,
     ...arrays('month', MONTHS),
     show_level,
   })
   hmUI.createWidget(hmUI.widget.IMG_DATE, {
-    day_startX: 247,
-    day_startY: 152,
+    day_startX: 249,
+    day_startY: 149,
     day_zero: 1,
     day_space: 0,
     day_align: hmUI.align.LEFT,
@@ -59,7 +59,7 @@ function draw(suffix, show_level) {
     hour_align: hmUI.align.LEFT,
     ...same('hour_unit', 'dwukropek.png'),
     minute_zero: 1,
-    minute_startX: TIME.x + 66,
+    minute_startX: TIME.x + 58,
     minute_startY: TIME.y,
     minute_array: TIME_DIGITS,
     minute_space: 0,
