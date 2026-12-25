@@ -42,6 +42,7 @@ public final class MainActivity extends Activity {
     private static final long SEEN_MS = 30_000;
     private static final int CAPTURE = 7;
     private static final int PAIRING = 3;
+    private static final boolean TOUCH = BuildConfig.FLAVOR.equals("dotyk");
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refresh = this::refresh;
@@ -268,10 +269,12 @@ public final class MainActivity extends Activity {
         preview.setText(sees ? "Wyłącz podgląd" : "Włącz podgląd");
         paint(preview, !sees);
         previewInfo.setText(sees ? "Zegarek widzi ekran tego telefonu, dopóki go nie zablokujesz." : "Android zapyta o zgodę za każdym razem. Wybierz cały ekran.");
-        boolean touches = TouchService.me != null;
+        boolean touches = TOUCH ? Touch.me != null : Settings.canDrawOverlays(this);
         touch.setText(touches ? "Włączone" : "Włącz w ustawieniach");
         paint(touch, !touches);
-        touchInfo.setText(touches ? "Możesz dotykać telefonu z zegarka i włączyć tryb kieszeni."
+        if (!TOUCH) touchInfo.setText(touches ? "Stuknięcie w obraz na zegarku to pauza, przesunięcie w górę następny film. Tryb kieszeni jest w menu na zegarku."
+                : "Pozwól Pilotowi wyświetlać się nad innymi apkami. Bez tego nie działa tryb kieszeni i otwieranie YouTube z zegarka.");
+        else touchInfo.setText(touches ? "Możesz dotykać telefonu z zegarka i włączyć tryb kieszeni."
                 : "Wybierz „Pilot: dotyk z zegarka”. Gdy Android to blokuje: informacje o apce Pilot, trzy kropki, zezwól na ustawienia z ograniczeniami.");
         forget.setVisibility(Remote.paired(this) ? View.VISIBLE : View.GONE);
         showPairing();
@@ -300,11 +303,12 @@ public final class MainActivity extends Activity {
             handler.postDelayed(refresh, 300);
         });
         box.addView(preview, space(14));
-        box.addView(label("Dotykanie z zegarka", 17, text, true), space(22));
+        box.addView(label(TOUCH ? "Dotykanie z zegarka" : "Kieszeń i sterowanie", 17, text, true), space(22));
         touchInfo = label("", 14, soft, false);
         box.addView(touchInfo, space(4));
         touch = action();
-        touch.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        touch.setOnClickListener(v -> startActivity(TOUCH ? new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                : new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
         box.addView(touch, space(14));
         forget = label("Rozłącz zegarek", 14, accent, true);
         forget.setGravity(Gravity.CENTER);

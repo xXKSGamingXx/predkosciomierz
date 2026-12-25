@@ -125,7 +125,7 @@ public final class ScreenService extends Service {
     @Override
     public void onDestroy() {
         me = null;
-        TouchService.pocketOff();
+        Pocket.off();
         if (awake != null && awake.isHeld()) awake.release();
         if (worker != null) {
             worker.removeCallbacksAndMessages(null);

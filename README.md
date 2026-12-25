@@ -55,7 +55,7 @@ W folderze [klima](klima) jest osobna apka do sterowania klimatyzacją.
 
 ## Ekran telefonu na zegarku
 
-W folderze [ekran](ekran) jest apka, która pokazuje na zegarku ekran telefonu na żywo i pozwala go dotykać.
+W folderze [ekran](ekran) jest apka, która pokazuje na zegarku ekran telefonu na żywo i steruje filmem.
 
 ## Muza i AudioPółka
 

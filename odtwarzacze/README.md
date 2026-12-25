@@ -25,7 +25,7 @@ zegarek  >  Zepp na telefonie  >  Pilot  >  Muza / AudioPółka
 
 [Pilot](../pilot) to mała apka na Androida. Łączy się z odtwarzaczami tak samo jak Android Auto, więc nie trzeba w nich nic zmieniać.
 
-1. Zainstaluj [Pilota](../instalacja/pilot-1.1.0.apk), włącz przełącznik i pozwól na baterię bez ograniczeń.
+1. Zainstaluj [Pilota](../instalacja/pilot-1.1.1.apk), włącz przełącznik i pozwól na baterię bez ograniczeń.
 2. Wgraj na zegarek [Muzę](../instalacja/qr-muza-2.1.0.png) i [AudioPółkę](../instalacja/qr-audiopolka-2.1.0.png).
 
 Gdy coś nie działa, w Zepp w ustawieniach apki jest przycisk **Sprawdź**.
