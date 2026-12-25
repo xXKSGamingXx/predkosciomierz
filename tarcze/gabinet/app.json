@@ -1,0 +1,55 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 27493,
+    "appName": "Gabinet",
+    "appType": "watchface",
+    "version": {
+      "code": 1,
+      "name": "1.0.0"
+    },
+    "icon": "icon.png",
+    "cover": [
+      "cover.png"
+    ],
+    "vender": "tarcza",
+    "description": "Stalowe wskazówki, bateria, kroki i godzina cyframi"
+  },
+  "permissions": [],
+  "runtime": {
+    "apiVersion": {
+      "compatible": "1.0.0",
+      "target": "1.0.1",
+      "minVersion": "1.0.0"
+    }
+  },
+  "debug": false,
+  "targets": {
+    "default": {
+      "module": {
+        "watchface": {
+          "path": "watchface/index",
+          "main": 1,
+          "editable": 0,
+          "lockscreen": 1,
+          "photoscreen": 0
+        }
+      },
+      "platforms": [
+        {
+          "st": "r"
+        }
+      ],
+      "designWidth": 466
+    }
+  },
+  "i18n": {
+    "pl-PL": {
+      "appName": "Gabinet"
+    },
+    "en-US": {
+      "appName": "Gabinet"
+    }
+  },
+  "defaultLanguage": "en-US"
+}
