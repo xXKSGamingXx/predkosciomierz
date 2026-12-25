@@ -27,7 +27,7 @@ final class Server {
     private static final int MAX_BODY = 16 * 1024;
     private static final int MAX_HEAD = 8 * 1024;
 
-    private final ExecutorService pool = Executors.newFixedThreadPool(4);
+    private final ExecutorService pool = Executors.newFixedThreadPool(6);
     private final Handler handler;
     private final int port;
     private volatile ServerSocket socket;

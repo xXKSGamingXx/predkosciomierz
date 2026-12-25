@@ -1,6 +1,6 @@
 import { push } from '@zos/router'
 import { Pending } from './klima.js'
-import { ask, load, save } from './watch.js'
+import { ask, bye, load, save } from './watch.js'
 
 // Wspólna część ekranów przy tarczy: pełnego i karty.
 // Zegarek nie obiecuje tam połączenia z telefonem. Gdy telefon odpowiada, klima
@@ -9,7 +9,9 @@ const PROBE_MS = 15000
 const WAIT_MS = 2500
 const POLL_MS = 8000
 
-const phone = { request: (data, option) => getApp()._options.globalData.messaging.request(data, option) }
+const messaging = () => getApp()._options.globalData.messaging
+const phone = { request: (data, option) => messaging().request(data, option), call: (data) => messaging().call(data) }
+const WHO = 'bok'
 
 export const openApp = () => push({ url: 'page/index' })
 export const openUnit = (mac) => push({ url: 'page/device', params: JSON.stringify({ mac }) })
@@ -38,7 +40,7 @@ export function createGlance(draw) {
   function check() {
     if (probe || !host) return
     const mine = round
-    probe = ask(phone, { method: 'klima.state', host }, PROBE_MS).then((r) => {
+    probe = ask(phone, { method: 'klima.state', who: WHO, host }, PROBE_MS).then((r) => {
       if (!take(r, mine)) return false
       probe = null
       if (!r.error) {
@@ -54,7 +56,7 @@ export function createGlance(draw) {
     const mine = round
     pending.set(mac, values, Date.now())
     show()
-    ask(phone, { method: 'klima.set', host, mac, values }).then((r) => {
+    ask(phone, { method: 'klima.set', who: WHO, host, mac, values }).then((r) => {
       if (!take(r, mine)) return
       if (r.error) pending.drop(mac)
       else check()
@@ -79,7 +81,10 @@ export function createGlance(draw) {
 
     pause() {
       round++
+      if (!timer) return
       clearInterval(timer)
+      timer = null
+      bye(phone, WHO)
     },
 
     toggle(mac) {

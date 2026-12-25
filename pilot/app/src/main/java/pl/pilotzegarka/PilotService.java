@@ -21,6 +21,7 @@ public final class PilotService extends Service {
     private Server server;
     private Players players;
     private Remote remote;
+    private Klima klima;
 
     static boolean wanted(Context c) {
         return c.getSharedPreferences(PREF, MODE_PRIVATE).getBoolean("on", false);
@@ -40,18 +41,24 @@ public final class PilotService extends Service {
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Połączenie z zegarkiem", NotificationManager.IMPORTANCE_MIN);
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
-        startForeground(1, new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("Pilot czeka na zegarek")
-                .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
-                .setOngoing(true)
-                .build());
+        startForeground(1, notice("Pilot czeka na zegarek"));
         players = new Players(this);
         remote = new Remote(this);
+        klima = new Klima(this, () -> {
+            Klima k = Klima.me;
+            if (k != null) nm.notify(1, notice(k.vpnOn() ? "Klima: połączony z domem przez VPN" : "Pilot czeka na zegarek"));
+        });
         server = new Server(Server.PORT, json -> {
             asked = System.currentTimeMillis();
             org.json.JSONObject q = new org.json.JSONObject(json);
-            return q.optString("app").equals("ekran") ? remote.answer(q) : players.answer(json);
+            switch (q.optString("app")) {
+                case "ekran":
+                    return remote.answer(q);
+                case "klima":
+                    return klima.answer(q);
+                default:
+                    return players.answer(json);
+            }
         });
         try {
             server.start();
@@ -64,6 +71,15 @@ public final class PilotService extends Service {
         }
     }
 
+    private Notification notice(String title) {
+        return new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat)
+                .setContentTitle(title)
+                .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
+                .setOngoing(true)
+                .build();
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int id) {
         return START_STICKY;
@@ -74,6 +90,7 @@ public final class PilotService extends Service {
         running = false;
         if (server != null) server.stop();
         if (players != null) players.close();
+        if (klima != null) klima.close();
         // bez serwera zegarek i tak nic nie zobaczy
         ScreenService.stop(this);
         super.onDestroy();

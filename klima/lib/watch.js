@@ -128,11 +128,24 @@ export function ask(page, data, timeout = REQUEST_MS) {
   )
 }
 
+// Każdy ekran podpisuje pytania. Dzięki temu pożegnanie, które dotrze za późno,
+// nie rozłącza ekranu otwartego po nim.
+export function bye(page, who) {
+  try {
+    page.call({ method: 'klima.bye', who })
+  } catch (e) {
+    // telefon i tak rozłączy się po chwili ciszy
+  }
+}
+
 export function errorText(r) {
   if (r.error === 'phone') return 'Brak połączenia z telefonem. Otwórz na nim Zepp.'
   if (r.error === 'http') return 'Serwer odpowiedział błędem ' + r.detail
   if (r.error === 'format') return 'Pod tym adresem nie ma serwera Klima'
-  return 'Nie widzę domu. Otwórz w telefonie apkę Klima albo włącz VPN.\n' + r.detail
+  if (r.error === 'adres') return 'W Pilocie na telefonie jest wpisany inny adres serwera.'
+  if (r.error === 'setup') return 'Nie widzę domu. Otwórz w telefonie Pilota i ustaw w nim Klimę.'
+  if (r.error === 'pilot') return 'Nie widzę domu. Włącz w telefonie Pilota albo VPN.'
+  return 'Nie widzę domu.\n' + r.detail
 }
 
 export function showError(e) {

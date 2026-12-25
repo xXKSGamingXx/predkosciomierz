@@ -40,6 +40,20 @@ export function compact(json) {
   })
 }
 
+// Odpowiedź Pilota na to, co rozumie zegarek. Starszy Pilot nie zna Klimy,
+// a nowy może nie mieć jej ustawionej. Wtedy { missing } i zostaje stara droga.
+export function fromPilot(r) {
+  if (r && r.ok) {
+    if (!r.devices) return { ok: true }
+    const devices = compact(r)
+    return devices ? { devices, via: r.via } : { error: 'format', detail: '' }
+  }
+  const kind = r && r.e
+  if (kind === 'brak') return { missing: 'setup' }
+  if (kind === 'net' || kind === 'http' || kind === 'format' || kind === 'adres') return { error: kind, detail: String(r.opis || '') }
+  return { missing: 'pilot' }
+}
+
 export function clampTemp(t) {
   return Math.max(TEMP_MIN, Math.min(TEMP_MAX, t))
 }
@@ -52,11 +66,12 @@ export function describe(d) {
   return mode.id === 3 ? mode.name : mode.name + ' ' + d.s.SetTem + '°'
 }
 
-export function summary(list) {
+export function summary(list, via) {
   const on = list.filter((d) => d.on && d.s.Pow).length
+  const end = via === 'vpn' ? ' · VPN' : ''
   if (!list.length) return 'Serwer nie widzi klim'
   if (list.every((d) => !d.on)) return 'Klimy nie odpowiadają'
-  return on ? on + ' z ' + list.length + ' włączone' : 'Wszystkie wyłączone'
+  return (on ? on + ' z ' + list.length + ' włączone' : 'Wszystkie wyłączone') + end
 }
 
 // Zmiana zrobiona na zegarku jest widoczna od razu i nie cofa się,

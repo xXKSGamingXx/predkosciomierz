@@ -19,7 +19,7 @@ Przy 145 KB/s zmierzonych na zegarku wychodzi około 5 klatek na sekundę. Obraz
 
 ## Start
 
-1. Zainstaluj w telefonie [Pilota 1.1.1](../instalacja/pilot-1.1.1.apk) i włącz przełącznik.
+1. Zainstaluj w telefonie [Pilota 1.2.0](../instalacja/pilot-1.2.0.apk) i włącz przełącznik.
 2. W Pilocie włącz „Kieszeń i sterowanie” i podgląd ekranu.
 3. Zeskanuj kod i otwórz Ekran na zegarku.
 4. Porównaj kod na zegarku i w Pilocie, potem wybierz Pozwól. Robisz to raz.

@@ -37,7 +37,7 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
-/** Jeden ekran: włącznik, podgląd ekranu, stan apek i bateria. */
+/** Jeden ekran: włącznik, podgląd ekranu, klima, stan apek i bateria. */
 public final class MainActivity extends Activity {
     private static final long SEEN_MS = 30_000;
     private static final int CAPTURE = 7;
@@ -47,12 +47,15 @@ public final class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refresh = this::refresh;
     private SharedPreferences pref;
-    private boolean light;
-    private int bg, card, text, soft, accent, line;
+    boolean light;
+    private int bg, card;
+    int text, soft, accent, line;
+    private final KlimaCard klima = new KlimaCard(this);
     private TextView headline, detail, battery, preview, previewInfo, touch, touchInfo, forget;
     private LinearLayout pairing;
     private String pairingShown = "";
     private Switch power;
+    private ScrollView scroll;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -74,7 +77,7 @@ public final class MainActivity extends Activity {
         handler.removeCallbacks(refresh);
     }
 
-    private int dp(float v) {
+    int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
@@ -101,6 +104,8 @@ public final class MainActivity extends Activity {
         page.addView(pairing, space(14));
         page.addView(heading("Ekran telefonu na zegarku"), space(26));
         page.addView(screenCard(), space(10));
+        page.addView(heading("Klimatyzacja"), space(26));
+        page.addView(klima.build(), space(10));
         page.addView(heading("Muzyka i książki"), space(26));
         LinearLayout apps = cardBox();
         boolean first = true;
@@ -112,9 +117,10 @@ public final class MainActivity extends Activity {
         page.addView(apps, space(10));
         page.addView(heading("Żeby działało przy zgaszonym ekranie"), space(26));
         page.addView(batteryCard(), space(10));
-        page.addView(label("Na zegarku otwórz Ekran, Muzę albo AudioPółkę. Zepp musi działać w telefonie, tak jak do powiadomień.", 14, soft, false), space(22));
+        page.addView(label("Na zegarku otwórz Ekran, Klimę, Muzę albo AudioPółkę. Zepp musi działać w telefonie, tak jak do powiadomień.", 14, soft, false), space(22));
 
-        ScrollView scroll = new ScrollView(this);
+        int y = scroll == null ? 0 : scroll.getScrollY();
+        scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(bg);
         scroll.addView(page);
@@ -124,6 +130,8 @@ public final class MainActivity extends Activity {
         });
         setContentView(scroll);
         scroll.requestApplyInsets();
+        // powrót z wyboru pliku nie przeskakuje na górę
+        scroll.post(() -> scroll.scrollTo(0, y));
     }
 
     private void bars() {
@@ -277,6 +285,7 @@ public final class MainActivity extends Activity {
         else touchInfo.setText(touches ? "Możesz dotykać telefonu z zegarka i włączyć tryb kieszeni."
                 : "Wybierz „Pilot: dotyk z zegarka”. Gdy Android to blokuje: informacje o apce Pilot, trzy kropki, zezwól na ustawienia z ograniczeniami.");
         forget.setVisibility(Remote.paired(this) ? View.VISIBLE : View.GONE);
+        klima.refresh();
         showPairing();
         handler.postDelayed(refresh, 1500);
     }
@@ -325,6 +334,7 @@ public final class MainActivity extends Activity {
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == CAPTURE && result == RESULT_OK && data != null) ScreenService.start(this, result, data);
+        if (request == KlimaCard.PICK && result == RESULT_OK && data != null && data.getData() != null) klima.picked(data.getData());
     }
 
     /** Zegarek prosi o parowanie: powiadomienie, a w otwartej apce karta z kodem. */
@@ -374,14 +384,14 @@ public final class MainActivity extends Activity {
     }
 
     // ---------- klocki ----------
-    private TextView action() {
+    TextView action() {
         TextView t = label("", 16, Color.WHITE, true);
         t.setGravity(Gravity.CENTER);
         t.setMinHeight(dp(50));
         return t;
     }
 
-    private void paint(TextView t, boolean strong) {
+    void paint(TextView t, boolean strong) {
         t.setTextColor(strong ? light ? Color.WHITE : 0xFF17112B : soft);
         t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), round(strong ? accent : line, 25), null));
     }
@@ -392,13 +402,13 @@ public final class MainActivity extends Activity {
         return l;
     }
 
-    private LinearLayout row() {
+    LinearLayout row() {
         LinearLayout l = new LinearLayout(this);
         l.setGravity(Gravity.CENTER_VERTICAL);
         return l;
     }
 
-    private LinearLayout cardBox() {
+    LinearLayout cardBox() {
         LinearLayout l = column();
         l.setBackground(round(card, 22));
         return l;
@@ -417,7 +427,7 @@ public final class MainActivity extends Activity {
         return label(s, 14, soft, true);
     }
 
-    private TextView label(String s, float size, int color, boolean strong) {
+    TextView label(String s, float size, int color, boolean strong) {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextSize(size);
@@ -427,14 +437,14 @@ public final class MainActivity extends Activity {
         return t;
     }
 
-    private GradientDrawable round(int color, float radius) {
+    GradientDrawable round(int color, float radius) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
         d.setCornerRadius(dp(radius));
         return d;
     }
 
-    private LinearLayout.LayoutParams space(float topDp) {
+    LinearLayout.LayoutParams space(float topDp) {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         p.topMargin = dp(topDp);
         return p;

@@ -20,9 +20,9 @@ Gdy zegarek ma tam łączność z telefonem, przyciski działają na miejscu. Gd
 
 Zegarek > Bluetooth > Zepp w telefonie > sieć telefonu > serwer.
 
-- w domu: telefon w domowym Wi-Fi
-- poza domem: telefon z włączonym OpenVPN, który obejmuje cały telefon (np. OpenVPN Connect)
-- albo: działająca na telefonie apka Klima, przez jej własny VPN (`127.0.0.1:38221`)
+- z [Pilotem](../pilot) w telefonie: sam sprawdza, czy jesteś w domu. Poza domem łączy się przez OpenVPN na czas korzystania z Klimy i rozłącza po wyjściu. Na zegarku widać wtedy dopisek VPN.
+- bez Pilota: telefon w domowym Wi-Fi albo z włączonym OpenVPN, który obejmuje cały telefon (np. OpenVPN Connect)
+- albo działająca na telefonie apka Klima, przez jej własny VPN (`127.0.0.1:38221`)
 
 Adres serwera wpisuje się raz na zegarku. Bez portu przyjmowany jest 3002. Adresu nie ma w kodzie ani w paczce.
 
@@ -30,7 +30,7 @@ Adres serwera wpisuje się raz na zegarku. Bez portu przyjmowany jest 3002. Adre
 
 Zepp > Developer Mode > + > Scan i ten kod:
 
-![QR](../instalacja/qr-klima-1.1.0.png)
+![QR](../instalacja/qr-klima-1.2.0.png)
 
 ## Kod
 

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Pending, clampTemp, compact, describe, parseHost, summary } from '../lib/klima.js'
+import { Pending, clampTemp, compact, describe, fromPilot, parseHost, summary } from '../lib/klima.js'
 
 test('adres serwera', () => {
   assert.equal(parseHost('10.0.0.5'), '10.0.0.5:3002')
@@ -41,4 +41,15 @@ test('zmiana nie cofa się przed potwierdzeniem i wygasa', () => {
   p.set('aa', { Pow: 0 }, 0)
   p.apply([{ ...list[0], s: { ...list[0].s, Pow: 0 } }], 10)
   assert.equal(p.apply(list, 20)[0].s.Pow, 1, 'po potwierdzeniu liczy się serwer')
+})
+
+test('odpowiedzi Pilota', () => {
+  const list = fromPilot({ ok: true, via: 'vpn', devices: raw.devices })
+  assert.equal(list.via, 'vpn')
+  assert.equal(summary(list.devices, list.via), '1 z 2 włączone · VPN')
+  assert.deepEqual(fromPilot({ ok: true, via: 'dom' }), { ok: true })
+  assert.deepEqual(fromPilot({ e: 'net', opis: 'cisza' }), { error: 'net', detail: 'cisza' })
+  assert.deepEqual(fromPilot({ e: 'http', opis: 500 }), { error: 'http', detail: '500' })
+  assert.deepEqual(fromPilot({ e: 'brak', opis: '' }), { missing: 'setup' })
+  for (const old of [{ e: 'nieznana' }, { e: 'blad' }, {}, null]) assert.deepEqual(fromPilot(old), { missing: 'pilot' })
 })

@@ -1,14 +1,25 @@
 # Pilot
 
-Apka na Androida 8 i nowszy, przez którą zegarek steruje Muzą i AudioPółką oraz [pokazuje ekran telefonu](../ekran). Pobierz: [pilot-1.1.1.apk](../instalacja/pilot-1.1.1.apk)
+Apka na Androida 8 i nowszy, przez którą zegarek steruje Muzą i AudioPółką i [klimatyzacją](../klima) oraz pokazuje [ekran telefonu](../ekran). Pobierz: [pilot-1.2.0.apk](../instalacja/pilot-1.2.0.apk)
 
 - Z odtwarzaczami łączy się przez [Media3](https://developer.android.com/media/media3) (Apache 2.0), tak jak Android Auto.
 - Na pytania z Zepp odpowiada pod `127.0.0.1:38222`, czyli tylko w obrębie telefonu. Strony otwarte w przeglądarce nie mogą go użyć, inne apki na telefonie mogą sterować odtwarzaniem.
 - Podgląd ekranu i sterowanie nim działają dopiero po sparowaniu: ten sam kod na zegarku i w telefonie, potem Pozwól. Inne apki bez klucza dostają odmowę.
 - Podgląd rusza tylko po zgodzie w systemowym oknie Androida.
-- Nic nie wysyła do internetu. Pobiera tylko okładki, jeśli odtwarzacz podał ich adres.
+- Do internetu łączy się w dwóch przypadkach: po okładki, jeśli odtwarzacz podał ich adres, i z Twoim serwerem OpenVPN, jeśli ustawisz Klimę.
 
-Pytanie to `POST /zegarek` z JSON-em, np. `{"app":"muza","do":"graj"}`. Lista poleceń jest w `Players.java`, a tych od ekranu w `Remote.java`.
+## Klima poza domem
+
+Gdy na zegarku otwiera się Klima, Pilot sprawdza, czy serwer Klima odpowiada wprost, czyli czy telefon jest w domu. Jeśli nie, łączy się z domem przez OpenVPN. Rozłącza się po wyjściu z Klimy, a gdy wiadomość o wyjściu nie dotrze, po 30 sekundach ciszy.
+
+- Ustawia się to raz, na karcie „Klima poza domem”: plik `.ovpn`, login, hasło i adres serwera w domu.
+- Klient OpenVPN jest w samej apce (`OpenVpn.java`), więc nie ma systemowego VPN-a ani jego ikony. Tunelem idą tylko pytania do serwera Klima, reszta telefonu działa jak zwykle.
+- Obsługuje: UDP, TUN, `tls-auth`, login i hasło, AES-GCM. Nie obsługuje: TCP, TAP, `tls-crypt`, certyfikatu użytkownika.
+- Profil, login i hasło leżą w prywatnych danych apki, zaszyfrowane kluczem z Android Keystore.
+- Po odrzuconym haśle nie próbuje dalej, dopóki go nie poprawisz.
+- Pilot łączy się tylko z adresem wpisanym w telefonie. Inna apka na tym samym telefonie mogłaby przez niego sterować klimą, ale nie dostanie się do reszty sieci.
+
+Pytanie to `POST /zegarek` z JSON-em, np. `{"app":"muza","do":"graj"}`. Lista poleceń jest w `Players.java`, tych od ekranu w `Remote.java`, a od klimy w `Klima.java`.
 
 ## Wariant z dotykiem
 

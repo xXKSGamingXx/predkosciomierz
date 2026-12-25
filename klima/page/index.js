@@ -3,18 +3,20 @@ import { push } from '@zos/router'
 import { BasePage } from '@zeppos/zml/base-page'
 import { Pending, describe, modeOf, summary } from '../lib/klima.js'
 import {
-  C, ask, box, boxOf, capsule, errorText, image, keepAwake, load, save, setMore, setSrc, setText, setVisible, showError, text, touch,
+  C, ask, box, boxOf, bye, capsule, errorText, image, keepAwake, load, save, setMore, setSrc, setText, setVisible, showError, text, touch,
 } from '../lib/watch.js'
 
 const POLL_MS = 5000
 const TOP = 122
 const STEP = 106
+const WHO = 'lista'
 
 const home = {
   open(page) {
     this.page = page
     this.closed = false
     this.busy = false
+    this.fresh = false
     this.pending = new Pending()
     this.rows = []
     this.footer = []
@@ -25,7 +27,7 @@ const home = {
 
     box(0, 0, 480, 480, 0, C.bg)
     text(120, 28, 240, 44, 34, C.text, 'Klima')
-    this.status = text(80, 74, 320, 34, 24, C.label, 'Łączę…')
+    this.status = text(80, 74, 320, 34, 24, C.label, 'Łączę z domem…')
     this.message = text(50, 112, 380, 184, 24, C.warn, '', { wrap: true })
     this.retry = capsule(110, 300, 260, 64, 'Spróbuj ponownie', 0x0a6fd8, 0x074f9a, () => this.poll())
     this.address = capsule(130, 376, 220, 60, 'Adres serwera', C.circle, 0x242426, () => this.openServer())
@@ -57,7 +59,7 @@ const home = {
   poll() {
     if (this.busy || !this.host) return
     this.busy = true
-    ask(this.page, { method: 'klima.state', host: this.host }).then((r) => {
+    ask(this.page, { method: 'klima.state', who: WHO, host: this.host }).then((r) => {
       this.busy = false
       if (this.closed) return
       if (r.error) {
@@ -65,6 +67,8 @@ const home = {
         return
       }
       this.list = r.devices
+      this.via = r.via
+      this.fresh = true
       save('list', r.devices)
       this.showMessage('')
       this.draw()
@@ -72,6 +76,7 @@ const home = {
   },
 
   offline(r) {
+    this.fresh = false
     this.clearRows()
     setText(this.status, 'Brak połączenia')
     this.showMessage(errorText(r))
@@ -122,7 +127,7 @@ const home = {
   draw() {
     const list = this.pending.apply(this.list, Date.now())
     if (this.key !== list.map((d) => d.mac).join()) this.build(list)
-    setText(this.status, summary(list))
+    setText(this.status, this.fresh ? summary(list, this.via) : 'Łączę z domem…')
     list.forEach((d, i) => {
       const row = this.rows[i]
       const on = d.on && !!d.s.Pow
@@ -149,7 +154,7 @@ const home = {
   send(mac, values) {
     this.pending.set(mac, values, Date.now())
     this.draw()
-    ask(this.page, { method: 'klima.set', host: this.host, mac, values }).then((r) => {
+    ask(this.page, { method: 'klima.set', who: WHO, host: this.host, mac, values }).then((r) => {
       if (this.closed || !r.error) return
       this.pending.drop(mac)
       this.offline(r)
@@ -159,6 +164,7 @@ const home = {
   close() {
     this.closed = true
     clearInterval(this.timer)
+    bye(this.page, WHO)
   },
 }
 

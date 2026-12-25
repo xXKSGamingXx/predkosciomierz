@@ -1,10 +1,11 @@
 import { BasePage } from '@zeppos/zml/base-page'
 import { MODES, Pending, clampTemp, describe, modeOf } from '../lib/klima.js'
 import {
-  C, ask, box, boxOf, errorText, image, keepAwake, load, save, setMore, setText, setVisible, showError, text, touch,
+  C, ask, box, boxOf, bye, errorText, image, keepAwake, load, save, setMore, setText, setVisible, showError, text, touch,
 } from '../lib/watch.js'
 
 const POLL_MS = 5000
+const WHO = 'klima'
 // kolejne dotknięcia + i - idą do serwera jednym poleceniem
 const SEND_AFTER_MS = 600
 // polecenie z ekranu przy tarczy traci ważność, żeby nie wykonało się drugi raz
@@ -127,7 +128,7 @@ const control = {
     const values = this.queue
     if (!Object.keys(values).length) return
     this.queue = {}
-    ask(this.page, { method: 'klima.set', host: this.host, mac: this.mac, values }).then((r) => {
+    ask(this.page, { method: 'klima.set', who: WHO, host: this.host, mac: this.mac, values }).then((r) => {
       if (this.closed) return
       if (r.error) {
         this.pending.drop(this.mac)
@@ -140,7 +141,7 @@ const control = {
   poll() {
     if (this.busy) return
     this.busy = true
-    ask(this.page, { method: 'klima.state', host: this.host }).then((r) => {
+    ask(this.page, { method: 'klima.state', who: WHO, host: this.host }).then((r) => {
       this.busy = false
       if (this.closed) return
       if (r.error) {
@@ -176,6 +177,7 @@ const control = {
     this.flush()
     this.closed = true
     clearInterval(this.timer)
+    bye(this.page, WHO)
   },
 }
 

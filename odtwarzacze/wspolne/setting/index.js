@@ -38,7 +38,7 @@ AppSettingsPage({
       View({ style: card }, [
         line('Pilot na telefonie', { fontSize: '18px', fontWeight: '700' }),
         line(books ? 'Książki zostają w telefonie, zegarek tylko nimi steruje. Łączy je apka Pilot, musi być włączona.' : 'Muzyka zostaje w telefonie, zegarek tylko nią steruje. Łączy je apka Pilot, musi być włączona.'),
-        Link({ source: 'https://github.com/xXKSGamingXx/predkosciomierz/raw/main/instalacja/pilot-1.1.1.apk' }, line('Pobierz Pilota', { color: '#5b3bb0', fontWeight: '600' })),
+        Link({ source: 'https://github.com/xXKSGamingXx/predkosciomierz/raw/main/instalacja/pilot-1.2.0.apk' }, line('Pobierz Pilota', { color: '#5b3bb0', fontWeight: '600' })),
       ]),
       View({ style: card }, check),
     ])
