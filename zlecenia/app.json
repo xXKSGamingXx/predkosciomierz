@@ -1,0 +1,42 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 27495,
+    "appName": "Zlecenia",
+    "appType": "app",
+    "version": { "code": 1, "name": "1.0.0" },
+    "icon": "icon.png",
+    "vender": "zlecenia",
+    "description": "Polecenia dla Claude Code z zegarka"
+  },
+  "permissions": ["device:os.local_storage", "data:os.device.info", "device:os.input.method"],
+  "runtime": {
+    "apiVersion": { "compatible": "4.0", "target": "4.2", "minVersion": "4.0" }
+  },
+  "debug": false,
+  "targets": {
+    "default": {
+      "module": {
+        "page": { "pages": ["page/index", "page/send"] },
+        "secondary-widget": {
+          "widgets": [
+            { "path": "secondary-widget/index", "icon": "icon.png", "preview": "preview.png", "name": "Zlecenia", "runtime": { "type": "js" } }
+          ]
+        },
+        "app-widget": {
+          "widgets": [
+            { "path": "app-widget/index", "icon": "icon.png", "name": "Zlecenia", "runtime": { "type": "js" } }
+          ]
+        },
+        "app-side": { "path": "app-side/index" },
+        "setting": { "path": "setting/index" }
+      },
+      "platforms": [{ "st": "r" }]
+    }
+  },
+  "i18n": {
+    "pl-PL": { "appName": "Zlecenia", "app-widget": { "widgets": [{ "name": "Zlecenia" }] } },
+    "en-US": { "appName": "Zlecenia", "app-widget": { "widgets": [{ "name": "Zlecenia" }] } }
+  },
+  "defaultLanguage": "en-US"
+}
