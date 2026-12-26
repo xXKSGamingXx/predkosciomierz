@@ -1,4 +1,4 @@
-import { PRESETS, clean, errorText, fireUrl, token } from '../lib/zlecenia.js'
+import { FRESH_MS, PRESETS, clean, errorText, fireUrl, token } from '../lib/zlecenia.js'
 
 // Ustawienia w Zepp na telefonie: adres i token zadania, gotowe polecenia, pisanie z telefonu.
 const ACCENT = '#c9572f'
@@ -18,7 +18,11 @@ const button = (value, onClick) =>
 
 const result = (raw) => {
   if (!raw) return null
-  if (/^\d+$/.test(raw)) return line('Wysyłam… Jeśli to trwa długo, otwórz Zlecenia na zegarku.', { marginTop: '12px' })
+  if (/^\d+$/.test(raw)) {
+    return Date.now() - Number(raw) < FRESH_MS
+      ? line('Jeszcze nie wysłane. Jeśli to się nie zmieni za chwilę, otwórz Zlecenia na zegarku, wtedy pójdzie.', { marginTop: '12px' })
+      : line(errorText({ error: 'stare' }), { marginTop: '12px', color: '#a4400f' })
+  }
   try {
     const r = JSON.parse(raw)
     return r.ok
@@ -87,7 +91,7 @@ AppSettingsPage({
           // w trakcie wysyłania w wyniku jest godzina, po 25 sekundach można spróbować znowu
           if (!text || Date.now() - Number(get('wynik')) < 25000) return
           settingsStorage.setItem('wynik', String(Date.now()))
-          settingsStorage.setItem('polecenie', JSON.stringify({ id: 't' + Date.now(), text }))
+          settingsStorage.setItem('polecenie', JSON.stringify({ id: 't' + Date.now(), at: Date.now(), text }))
         }),
         result(get('wynik')),
       ].filter(Boolean)),

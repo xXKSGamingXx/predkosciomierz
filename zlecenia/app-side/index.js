@@ -1,5 +1,5 @@
 import { BaseSideService } from '@zeppos/zml/base-side'
-import { clean, fireUrl, outcome, presets, token } from '../lib/zlecenia.js'
+import { FRESH_MS, clean, fireUrl, outcome, presets, token } from '../lib/zlecenia.js'
 
 // Działa w apce Zepp na telefonie. Adres i token zostają tutaj, zegarek ich nie dostaje.
 const LIMIT_MS = 17000
@@ -59,6 +59,7 @@ function once(id, value) {
   return sent[id]
 }
 
+// Polecenie z ustawień. Gdy ta część spała, bierze je przy starcie, ale każde tylko raz i tylko świeże.
 async function fromSettings(raw) {
   let q
   try {
@@ -66,7 +67,9 @@ async function fromSettings(raw) {
   } catch (e) {
     return
   }
-  const r = await once(q.id, q.text)
+  if (!q || !q.id || read('podjete') === q.id) return
+  store().setItem('podjete', q.id)
+  const r = Date.now() - q.at < FRESH_MS ? await once(q.id, q.text) : { error: 'stare', detail: '' }
   store().setItem('wynik', JSON.stringify({ id: q.id, ...r }))
 }
 
@@ -76,6 +79,7 @@ AppSideService(
       store().addListener('change', ({ key, newValue }) => {
         if (key === 'polecenie' && newValue) fromSettings(newValue)
       })
+      fromSettings(read('polecenie'))
     },
     onRequest(req, res) {
       if (req.method === 'stan') {

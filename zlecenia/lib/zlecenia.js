@@ -1,6 +1,7 @@
 // Czysta logika, bez zegarka i bez sieci.
 export const MAX_TEXT = 2000
 export const HISTORY = 8
+export const FRESH_MS = 600000 // polecenie z telefonu czeka najwyżej 10 minut
 export const PRESETS = [
   'Co nowego w moich projektach? Krótko.',
   'Najważniejsze wiadomości z dziś w trzech zdaniach.',
@@ -48,6 +49,7 @@ const ERRORS = {
   brak: 'Nie ma takiego zadania. Sprawdź adres.',
   limit: 'Za dużo poleceń naraz. Spróbuj później.',
   serwer: 'Serwer ma teraz problem. Spróbuj za chwilę.',
+  stare: 'Nie wysłano, minęło za dużo czasu. Wyślij jeszcze raz.',
   format: 'Serwer odpowiedział inaczej niż zwykle.',
 }
 export const errorText = (r) => ERRORS[r.error] || 'Nie udało się wysłać.'

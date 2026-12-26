@@ -13,7 +13,7 @@ Podgląd jest z symulacji na komputerze.
 
 ## Połączenie
 
-1. Na [claude.ai/code/routines](https://claude.ai/code/routines) utwórz zadanie. W jego treści napisz, że ma wykonać polecenie z bloku `routine-fire-payload`, inaczej je zignoruje.
+1. Na [claude.ai/code/routines](https://claude.ai/code/routines) utwórz zadanie. W jego treści napisz, że ma wykonać polecenie z bloku `routine-fire-payload`, inaczej je zignoruje. Dopisz też, że na koniec ma wysłać powiadomienie narzędziem `PushNotification`, bo samo tego nie robi.
 2. Edit > Trigger > + > API > Generate token.
 3. Adres i token wklej w ustawieniach Zleceń w Zepp.
 
@@ -31,6 +31,6 @@ Wynik przychodzi powiadomieniem apki Claude na telefon. Żeby było na zegarku, 
 
 ## Instalacja
 
-Kod QR: [qr-zlecenia-1.0.0.png](../instalacja/qr-zlecenia-1.0.0.png), wgranie jak w [głównym opisie](../README.md#wgranie-samym-telefonem).
+Kod QR: [qr-zlecenia-1.0.1.png](../instalacja/qr-zlecenia-1.0.1.png), wgranie jak w [głównym opisie](../README.md#wgranie-samym-telefonem).
 
 Testy: `npm test`. Obrazki rysuje `narzedzia/ikony.cjs`.
