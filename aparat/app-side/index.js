@@ -9,14 +9,35 @@ const PHOTO_MS = 12000
 const STALL_MS = 12000
 // zegarek odzywa się co 2 s, gdy zniknie, przestajemy wysyłać
 const GONE_MS = 10000
+// żaden pojedynczy krok nie trwa dłużej
+const STUCK_MS = 15000
 const DIR = 'data://download/'
 
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+// Gdy Android uśpi Zepp, zegary stają, a część nigdy się nie odzywa. Zegarek pyta co 2 s,
+// więc przy każdym pytaniu odpalamy te, których czas już minął.
+const clocks = new Set()
+function fire(c) {
+  if (!clocks.delete(c)) return
+  clearTimeout(c.id)
+  c.run()
+}
+function later(ms, run) {
+  const c = { at: Date.now() + ms, run }
+  c.id = setTimeout(() => fire(c), ms)
+  clocks.add(c)
+  return c
+}
+function cancel(c) {
+  clocks.delete(c)
+  clearTimeout(c.id)
+}
+const overdue = () => [...clocks].filter((c) => Date.now() > c.at + 300).forEach(fire)
+const wait = (ms) => new Promise((resolve) => later(ms, resolve))
 
 function pilot(q, ms = TIMEOUT_MS) {
   let timer
   const limit = new Promise((resolve) => {
-    timer = setTimeout(() => resolve({ e: 'pilot' }), ms)
+    timer = later(ms, () => resolve({ e: 'pilot' }))
   })
   const call = fetch({
     url: PILOT,
@@ -33,11 +54,11 @@ function pilot(q, ms = TIMEOUT_MS) {
   )
   return Promise.race([call, limit]).then(
     (r) => {
-      clearTimeout(timer)
+      cancel(timer)
       return r
     },
     () => {
-      clearTimeout(timer)
+      cancel(timer)
       return { e: 'pilot' }
     }
   )
@@ -69,6 +90,7 @@ AppSideService(
   BaseSideService({
     onInit() {
       this.state = { e: '' }
+      this.run = 0
     },
     onRun() {},
     onDestroy() {
@@ -78,6 +100,7 @@ AppSideService(
     onRequest(req, res) {
       const q = req.params || {}
       if (req.method === 'zyje') {
+        overdue()
         const first = q.nowy || Date.now() - (this.seen || 0) > GONE_MS
         this.seen = Date.now()
         this.look = q.look || this.look
@@ -85,8 +108,11 @@ AppSideService(
         if (first) {
           this.fresh = true
           this.done = undefined
+          this.want = null
+          this.state = { e: '' }
         }
-        if (!this.working) this.work()
+        // poprzednia praca mogła utknąć, gdy Zepp spał, dlatego po otwarciu apki zawsze rusza nowa
+        if (first || !this.working || Date.now() - this.beat > STUCK_MS) this.work()
         res(null, this.state)
       } else if (req.method === 'koniec') {
         this.seen = 0
@@ -99,34 +125,39 @@ AppSideService(
     },
 
     async work() {
+      const run = ++this.run
+      const mine = () => run === this.run && Date.now() - this.seen < GONE_MS
       this.working = true
-      while (Date.now() - this.seen < GONE_MS) {
+      while (mine()) {
+        this.beat = Date.now()
         try {
-          if (this.want) await this.photo()
+          if (this.want) await this.photo(mine)
           else if (this.gallery) await wait(100)
-          else await this.live()
+          else await this.live(mine)
         } catch (e) {
-          this.state = { e: 'blad' }
+          if (mine()) this.state = { e: 'blad' }
           await wait(1200)
         }
       }
-      this.working = false
+      if (run === this.run) this.working = false
     },
 
-    async live() {
+    async live(mine) {
       const nowy = this.fresh
       this.fresh = false
       const r = await pilot({ do: 'klatki', ...this.look, ...(nowy ? { nowy: 1 } : {}) })
+      if (!mine()) return
       if (r.e) {
         this.fresh = true
-        if (r.e === 'klucz') return this.pair()
+        if (r.e === 'klucz') return this.pair(mine)
         this.state = { e: r.e }
         return wait(1200)
       }
       const s = r.s || {}
-      this.state = { e: '', s }
+      this.state = { e: '', s, obraz: r.p ? 1 : 0 }
+      this.beat = Date.now()
       if (r.p) await this.send(r, { at: r.at, s })
-      if (this.want) return
+      if (this.want || !mine()) return
       // świeżo zrobione zdjęcie idzie na zegarek samo, a po otwarciu apki miniatura ostatniego
       if (this.done === undefined && s.foto) this.want = { q: { id: s.foto, mini: 1 } }
       // w serii pokazujemy ostatnie, a w czasie czuwania zmienia się tylko miniatura
@@ -135,7 +166,7 @@ AppSideService(
       this.done = s.zrobione
     },
 
-    async photo() {
+    async photo(mine) {
       const { q, res, fresh, tries = 0 } = this.want
       this.want = null
       const r = await pilot({ ...q, do: 'foto' }, PHOTO_MS)
@@ -145,20 +176,23 @@ AppSideService(
         if (!res && !this.want && r.e !== 'pusto' && tries < 3) this.want = { q, fresh, tries: tries + 1 }
         return
       }
+      if (!mine()) return
+      this.beat = Date.now()
       const { id, nr, ile, ms } = r
       await this.send(r, { co: 'foto', id, nr, ile, ms, nowe: fresh ? 1 : 0, mini: q.mini ? 1 : 0, k: q.k || 1 })
     },
 
     // Właściciel porównuje kod na zegarku z kodem w Pilocie i pozwala albo nie.
-    async pair() {
+    async pair(mine) {
       let r = await pilot({ do: 'paruj' })
-      while (r.nr && Date.now() - this.seen < GONE_MS) {
+      while (r.nr && mine()) {
+        this.beat = Date.now()
         this.state = { e: 'kod', kod: r.kod }
         await wait(1000)
         r = await pilot({ do: 'paruj', nr: r.nr })
       }
       if (r.klucz) settings.settingsStorage.setItem('klucz', r.klucz)
-      else if (r.e) {
+      else if (r.e && mine()) {
         this.state = { e: r.e }
         await wait(3000)
       }
@@ -170,18 +204,18 @@ AppSideService(
       try {
         await new Promise((resolve) => {
           const task = this.sendFile(path, { ...more, w: r.w, h: r.h, sz: r.sz })
-          const timer = setTimeout(() => {
+          const timer = later(STALL_MS, () => {
             try {
               task.cancel()
             } catch (e) {
               // już skończone
             }
             resolve()
-          }, STALL_MS)
+          })
           const change = (e) => {
             const s = (e && e.data && e.data.readyState) || task.readyState
             if (s !== 'transferred' && s !== 'error' && s !== 'canceled') return
-            clearTimeout(timer)
+            cancel(timer)
             resolve()
           }
           task.on('change', change)

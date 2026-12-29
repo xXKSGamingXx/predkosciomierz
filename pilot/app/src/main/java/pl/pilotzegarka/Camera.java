@@ -282,6 +282,7 @@ final class Camera implements LifecycleOwner {
     private void bind() throws CameraInfoUnavailableException {
         provider.unbindAll();
         problem = "";
+        frameAt = SystemClock.elapsedRealtime();
         boolean back = provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA);
         single = back != provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA);
         if (single) look.front = !back;
@@ -370,12 +371,13 @@ final class Camera implements LifecycleOwner {
         }
         awake.acquire(15_000);
         main.postDelayed(guard, 1000);
-        // inna apka mogła zabrać aparat: czuwanie ma samo wrócić
+        // inna apka mogła zabrać aparat albo obraz stanął: otwieramy od nowa
         long now = SystemClock.elapsedRealtime();
-        if (auto.mode != 0 && now - frameAt > STUCK_MS) {
+        if (now - frameAt > STUCK_MS) {
             frameAt = now;
-            if (recording != null) recording.stop();
-            else if (!taking && shotAt == 0) open();
+            if (recording != null) {
+                if (auto.mode != 0) recording.stop();
+            } else if (!taking && shotAt == 0) open();
         }
     }
 

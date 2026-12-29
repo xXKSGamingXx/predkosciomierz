@@ -68,6 +68,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        revive();
         draw();
         refresh();
     }
@@ -327,8 +328,14 @@ public final class MainActivity extends Activity {
         return box;
     }
 
+    /** Przełącznik jest włączony, ale Android nie uruchomił Pilota po aktualizacji albo go zamknął. */
+    private void revive() {
+        if (PilotService.wanted(this) && !PilotService.running) PilotService.set(this, true);
+    }
+
     private void startCamera() {
         if (!PilotService.wanted(this)) power.setChecked(true);
+        else revive();
         CameraService.start(this);
     }
 

@@ -89,17 +89,19 @@ function createView() {
   // ---------- komunikaty zamiast obrazu ----------
   function message() {
     const live = Date.now() - frames.last() < 6000 || (frames.last() && !state.e)
-    const what = live ? '' : state.e === 'start' || !state.e ? 'start' : state.e + (state.kod || '')
+    // kolejne etapy: Zepp, Pilot, obraz
+    const stage = state.e ? 'start' : state.ok ? 'obraz' : 'laczy'
+    const what = live ? '' : state.e === 'start' || !state.e ? stage : state.e + (state.kod || '')
     if (what === shown) return
     shown = what
     remove(note)
     if (!what) return
     closeMenu()
     note.push(box(0, 0, 480, 480, 0, C.bg))
-    if (what === 'start') {
+    if (what === stage) {
       note.push(image(180, 122, 120, 'logo.png'))
       note.push(text(80, 262, 320, 48, 34, C.text, 'Ekran'))
-      note.push(text(80, 310, 320, 36, 24, C.label, 'Łączę z telefonem…'))
+      note.push(text(80, 310, 320, 36, 24, C.label, state.e ? 'Łączę z telefonem…' : state.ok ? 'Czekam na obraz…' : 'Łączę z Pilotem…'))
       return
     }
     const [title, more] = TEXTS[state.e] || TEXTS.blad

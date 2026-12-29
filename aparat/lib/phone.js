@@ -22,5 +22,7 @@ export const TEXTS = {
   aparat: ['Włącz aparat', 'Otwórz w telefonie Pilota i naciśnij „Włącz aparat”. Potem możesz go zgasić.'],
   odmowa: ['Nie połączono', 'Odrzucono w telefonie albo minął czas.'],
   kod: ['Ten sam kod?', 'Otwórz Pilota w telefonie i pozwól, jeśli kod się zgadza.'],
+  ciemno: ['Telefon nie daje obrazu', 'W Pilocie wyłącz aparat i włącz go jeszcze raz. Próbuję dalej.'],
+  zator: ['Obraz nie dochodzi', 'Zamknij Zepp w telefonie i otwórz go jeszcze raz. Próbuję dalej.'],
   blad: ['Coś poszło nie tak', 'Próbuję jeszcze raz.'],
 }

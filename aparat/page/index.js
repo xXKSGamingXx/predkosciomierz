@@ -9,6 +9,7 @@ const PING_MS = 2000
 const HINT_MS = 1800
 const REVIEW_MS = 2600
 const PHOTO_MS = 20000
+const NO_VIEW_MS = 12000 // tyle czekamy na pierwszy obraz, zanim powiemy, co nie gra
 const TAP = 14 // tyle pikseli palec może się przesunąć przy dotknięciu
 const SCALE = 466 / 480
 const PILL = [150, 20, 180, 38, 23]
@@ -47,6 +48,7 @@ function createView() {
 
   let note = []
   let noted = ''
+  let since = 0 // od kiedy telefon odpowiada, a obrazu nie ma
   let menu = []
   let labels = {}
   let tab = 0
@@ -528,7 +530,12 @@ function createView() {
   function message() {
     const last = frames.last()
     const ok = last && (Date.now() - last < 6000 || !state.e)
-    const what = ok && mode !== 'review' ? '' : mode === 'review' ? '' : state.e === 'start' ? 'start' : state.e ? state.e + (state.kod || '') : s.blad ? 'blad ' + s.blad : 'start'
+    // w czasie filmu nie radzimy niczego wyłączać
+    since = last || state.e || !state.s || filmFrom ? 0 : since || Date.now()
+    const slow = since && Date.now() - since > NO_VIEW_MS ? (state.obraz ? 'zator' : 'ciemno') : ''
+    // kolejne etapy: Zepp, Pilot, aparat
+    const stage = state.e ? 'start' : state.s ? 'aparat…' : 'pilot…'
+    const what = ok || mode === 'review' ? '' : state.e && state.e !== 'start' ? state.e + (state.kod || '') : s.blad ? 'blad ' + s.blad : slow || stage
     if (what === noted) return
     noted = what
     remove(note)
@@ -536,14 +543,14 @@ function createView() {
     if (mode === 'menu') closeMenu()
     if (mode === 'gallery') closeOver()
     note.push(box(0, 0, 480, 480, 0, C.bg))
-    if (what === 'start') {
+    if (what === stage) {
       note.push(image(180, 122, 120, 'logo.png'))
       note.push(text(80, 262, 320, 48, 34, C.text, 'Aparat'))
-      note.push(text(80, 310, 320, 36, 24, C.label, state.e ? 'Łączę z telefonem…' : 'Otwieram aparat…'))
+      note.push(text(80, 310, 320, 36, 24, C.label, state.e ? 'Łączę z telefonem…' : state.s ? 'Otwieram aparat…' : 'Łączę z Pilotem…'))
       return
     }
-    let [title, more] = TEXTS[state.e] || TEXTS.blad
-    if (!state.e) [title, more] = [PROBLEM[s.blad] || PROBLEM.aparat, 'Zamknij w telefonie inne apki z aparatem. Próbuję dalej.']
+    let [title, more] = TEXTS[state.e || slow] || TEXTS.blad
+    if (s.blad && !state.e) [title, more] = [PROBLEM[s.blad] || PROBLEM.aparat, 'Zamknij w telefonie inne apki z aparatem. Próbuję dalej.']
     if (state.e === 'telefon' && armed) more = 'Czuwanie trwa dalej w telefonie. Podejdź bliżej, żeby je zakończyć.'
     else if (state.e === 'telefon' && filmFrom) more = 'Film nagrywa się dalej. Podejdź bliżej, żeby go zakończyć.'
     if (state.kod) note.push(text(60, 80, 360, 110, 104, C.accent, state.kod, { number: true }))
