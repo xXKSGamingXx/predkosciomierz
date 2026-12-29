@@ -59,15 +59,21 @@ import org.json.JSONObject;
 
 /**
  * Aparat sterowany z zegarka: podgląd, zdjęcia, filmy, samowyzwalacz. Kamera jest
- * otwarta tylko wtedy, gdy zegarek pyta o obraz albo trwa film.
+ * otwarta tylko wtedy, gdy zegarek pyta o obraz, trwa film albo czuwanie.
  * Wszystko poza zmniejszaniem podglądu dzieje się na głównym wątku.
  */
 final class Camera implements LifecycleOwner {
     interface Watcher {
         void changed(boolean open, boolean film);
+
+        /** Czuwanie coś złapało. alone: zegarek teraz nie patrzy. */
+        void caught(boolean film, boolean alone);
+
+        /** Czuwanie skończyło się samo. */
+        void ended(String why);
     }
 
-    private static final long GONE_MS = 8000;
+    private static final long GONE_MS = 8000, STUCK_MS = 15_000;
     private static final int[] PIXELS = {14_000, 22_000, 36_000};
 
     /** Ustawienia od zegarka. */
@@ -102,6 +108,12 @@ final class Camera implements LifecycleOwner {
     private int rotation = Surface.ROTATION_0;
     private long seen, filmFrom, shotAt, nextFrame;
     private ToneGenerator tone;
+    final Auto auto;
+    private int left;
+    private long nextLook;
+    private volatile long frameAt;
+    /** ile filmu jest już naprawdę zapisane */
+    private long written;
     // czytane też z wątków odpowiedzi
     private volatile int sharp = 1, done;
     private volatile String last = "", problem = "";
@@ -111,6 +123,7 @@ final class Camera implements LifecycleOwner {
         watcher = w;
         photos = new Photos(c);
         last = photos.newest();
+        auto = new Auto(c, main, this);
         awake = c.getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pilot:aparat");
         awake.setReferenceCounted(false);
         sound.load(MediaActionSound.SHUTTER_CLICK);
@@ -137,9 +150,20 @@ final class Camera implements LifecycleOwner {
             case "klatki":
                 return frames(q);
             case "strzal":
-                return onMain(() -> shoot(Math.max(0, Math.min(10, q.optInt("czas")))));
+                return onMain(() -> shoot(Math.max(0, Math.min(10, q.optInt("czas"))), q.optInt("seria", 1)));
             case "film":
                 return onMain(() -> film(q.optInt("on") == 1));
+            case "czuwaj":
+                return onMain(() -> {
+                    if (q.optInt("on") != 1) {
+                        auto.stop();
+                        return new JSONObject().put("ok", 1).put("s", state());
+                    }
+                    if (camera == null || (q.optInt("co") == Auto.FILM ? video == null : photo == null)) return no("czeka");
+                    if (auto.mode == 0 && (recording != null || taking || shotAt > 0)) return no("robi");
+                    String e = auto.start(q);
+                    return e.isEmpty() ? new JSONObject().put("ok", 1).put("s", state()) : no(e);
+                });
             case "ostrosc":
                 return onMain(() -> focus(q.getDouble("x"), q.getDouble("y")));
             case "foto":
@@ -194,6 +218,7 @@ final class Camera implements LifecycleOwner {
         if (shotAt > 0) s.put("licz", Math.max(0, shotAt - now));
         if (taking) s.put("robi", 1);
         if (single) s.put("jeden", 1);
+        auto.state(s, now);
         if (!problem.isEmpty()) s.put("blad", problem);
         if (camera != null) {
             ZoomState z = camera.getCameraInfo().getZoomState().getValue();
@@ -207,7 +232,7 @@ final class Camera implements LifecycleOwner {
     private void want(Look l) {
         boolean open = camera != null;
         // w trakcie filmu i zdjęcia nie przełączamy kamery
-        if (recording != null || taking || shotAt > 0) {
+        if (recording != null || taking || shotAt > 0 || auto.mode != 0) {
             l.film = look.film;
             l.front = look.front;
         }
@@ -303,8 +328,12 @@ final class Camera implements LifecycleOwner {
         apply(true);
     }
 
-    private void fail(String what, Throwable e) {
+    void fail(String what, Throwable e) {
         problem = what;
+        if (what.equals("miejsce") && auto.mode != 0) {
+            auto.stop();
+            ended("Brak miejsca w telefonie.");
+        }
         // aparat zajęty albo zepsuty zostaje na zegarku, reszta to krótka wiadomość
         if (!what.equals("zajety") && !what.equals("aparat")) main.postDelayed(() -> {
             if (problem.equals(what)) problem = "";
@@ -314,6 +343,7 @@ final class Camera implements LifecycleOwner {
 
     private void apply(boolean fresh) {
         if (camera == null) return;
+        auto.motion.reset();
         ZoomState z = camera.getCameraInfo().getZoomState().getValue();
         if (z != null) camera.getCameraControl().setZoomRatio(Math.max(z.getMinZoomRatio(), Math.min(z.getMaxZoomRatio(), (float) look.zoom)));
         ExposureState e = camera.getCameraInfo().getExposureState();
@@ -334,12 +364,19 @@ final class Camera implements LifecycleOwner {
     private void guard() {
         main.removeCallbacks(guard);
         if (camera == null) return;
-        if (recording == null && !taking && shotAt == 0 && SystemClock.elapsedRealtime() - seen > GONE_MS) {
+        if (recording == null && !taking && shotAt == 0 && auto.mode == 0 && SystemClock.elapsedRealtime() - seen > GONE_MS) {
             shut();
             return;
         }
         awake.acquire(15_000);
         main.postDelayed(guard, 1000);
+        // inna apka mogła zabrać aparat: czuwanie ma samo wrócić
+        long now = SystemClock.elapsedRealtime();
+        if (auto.mode != 0 && now - frameAt > STUCK_MS) {
+            frameAt = now;
+            if (recording != null) recording.stop();
+            else if (!taking && shotAt == 0) open();
+        }
     }
 
     private void shut() {
@@ -357,6 +394,7 @@ final class Camera implements LifecycleOwner {
 
     void close() {
         closed = true;
+        auto.stop();
         main.removeCallbacksAndMessages(null);
         shotAt = 0;
         if (recording != null) recording.stop();
@@ -379,6 +417,7 @@ final class Camera implements LifecycleOwner {
         int now = near == 90 ? Surface.ROTATION_270 : near == 180 ? Surface.ROTATION_180 : near == 270 ? Surface.ROTATION_90 : Surface.ROTATION_0;
         if (now == rotation) return;
         rotation = now;
+        auto.motion.reset();
         if (preview != null) preview.setTargetRotation(now);
         if (photo != null) photo.setTargetRotation(now);
         if (video != null) video.setTargetRotation(now);
@@ -388,6 +427,12 @@ final class Camera implements LifecycleOwner {
     private void frame(ImageProxy i) {
         try (i) {
             long now = SystemClock.elapsedRealtime();
+            frameAt = now;
+            if (auto.looks(now) && now >= nextLook) {
+                nextLook = now + 150;
+                ImageProxy.PlaneProxy p = i.getPlanes()[0];
+                if (auto.motion.frame(p.getBuffer(), p.getRowStride(), p.getPixelStride(), i.getWidth(), i.getHeight(), auto.sense)) auto.saw(now);
+            }
             if (now < nextFrame || !feed.busy()) return;
             nextFrame = now + Math.round(1000 / feed.fps());
             int w = i.getWidth(), h = i.getHeight();
@@ -404,7 +449,8 @@ final class Camera implements LifecycleOwner {
         return new JSONObject().put("e", why);
     }
 
-    private JSONObject shoot(int seconds) throws JSONException {
+    /** series: ile zdjęć pod rząd */
+    private JSONObject shoot(int seconds, int series) throws JSONException {
         if (shotAt > 0) {
             shotAt = 0;
             main.removeCallbacks(count);
@@ -412,6 +458,7 @@ final class Camera implements LifecycleOwner {
         }
         if (camera == null || photo == null) return no("czeka");
         if (taking) return no("robi");
+        left = Math.max(1, Math.min(10, series));
         if (seconds == 0) take();
         else {
             shotAt = SystemClock.elapsedRealtime() + seconds * 1000L;
@@ -467,11 +514,15 @@ final class Camera implements LifecycleOwner {
                         Uri u = r.getSavedUri();
                         last = u == null ? photos.newest() : Photos.id(false, u);
                         done++;
+                        // błysk lampy to nie ruch
+                        auto.motion.reset();
+                        if (--left > 0 && !closed) take();
                     }
 
                     @Override
                     public void onError(@NonNull ImageCaptureException e) {
                         taking = false;
+                        left = 0;
                         fail(e.getImageCaptureError() == ImageCapture.ERROR_FILE_IO ? "miejsce" : "zdjecie", e);
                     }
                 });
@@ -518,10 +569,12 @@ final class Camera implements LifecycleOwner {
 
     private void filmed(VideoRecordEvent e) {
         if (e instanceof VideoRecordEvent.Start) filmFrom = SystemClock.elapsedRealtime();
+        written = e.getRecordingStats().getRecordedDurationNanos() / 1_000_000;
         if (!(e instanceof VideoRecordEvent.Finalize)) return;
         VideoRecordEvent.Finalize f = (VideoRecordEvent.Finalize) e;
         recording = null;
         filmFrom = 0;
+        written = 0;
         sound.play(MediaActionSound.STOP_VIDEO_RECORDING);
         Uri u = f.getOutputResults().getOutputUri();
         int why = f.getError();
@@ -535,5 +588,52 @@ final class Camera implements LifecycleOwner {
             done++;
         }
         if (!closed) watcher.changed(camera != null, false);
+        auto.filmed(why != VideoRecordEvent.Finalize.ERROR_NONE);
+    }
+
+    // ---------- dla czuwania ----------
+    /** Czas trwającego filmu albo -1. */
+    long filming() {
+        return recording == null ? -1 : filmFrom == 0 ? 0 : SystemClock.elapsedRealtime() - filmFrom;
+    }
+
+    long written() {
+        return written;
+    }
+
+    boolean free() {
+        return camera != null && !taking && shotAt == 0 && recording == null;
+    }
+
+    void begin(boolean film, int seconds, int series) {
+        try {
+            if (film) film(true);
+            else shoot(seconds, series);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    void caught(boolean film) {
+        watcher.caught(film, SystemClock.elapsedRealtime() - seen > 4000);
+    }
+
+    void ended(String why) {
+        watcher.ended(why);
+    }
+
+    void autoChanged() {
+        if (auto.mode == 0) left = 0;
+        if (!closed) watcher.changed(camera != null, recording != null);
+    }
+
+    void signal() {
+        beep();
+    }
+
+    /** Z powiadomienia: kończy czuwanie i film. */
+    void finish() {
+        auto.stop();
+        endFilm();
     }
 }

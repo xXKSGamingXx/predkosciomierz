@@ -19,13 +19,15 @@ import org.json.JSONObject;
  * usłudze włączonej ręcznie w otwartej apce, więc włącza ją właściciel w Pilocie.
  * Sam aparat otwiera się dopiero, gdy apka na zegarku jest otwarta.
  */
-public final class CameraService extends Service {
+public final class CameraService extends Service implements Camera.Watcher {
     private static final String CHANNEL = "aparat";
     private static final String STOP = "stop", END_FILM = "koniec";
-    private static final int NOTICE = 4, CALL = 5;
+    private static final int NOTICE = 4, CALL = 5, CAUGHT = 6;
     private static final long CALL_EVERY_MS = 60_000;
     static volatile CameraService me;
+    private static final long TELL_EVERY_MS = 15_000;
     private static long called;
+    private long told;
 
     private Camera camera;
 
@@ -82,7 +84,7 @@ public final class CameraService extends Service {
     public int onStartCommand(Intent intent, int flags, int id) {
         String action = intent == null ? STOP : intent.getAction();
         if (END_FILM.equals(action) && camera != null) {
-            camera.endFilm();
+            camera.finish();
             return START_NOT_STICKY;
         }
         if (action != null || !ready(this)) {
@@ -104,23 +106,58 @@ public final class CameraService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (camera == null) camera = new Camera(this, this::show);
+        if (camera == null) camera = new Camera(this, this);
         me = this;
         return START_NOT_STICKY;
     }
 
-    private void show(boolean open, boolean film) {
+    /** Czy aparat właśnie czuwa. */
+    static boolean guards() {
+        CameraService s = me;
+        return s != null && s.camera != null && s.camera.auto.mode != 0;
+    }
+
+    @Override
+    public void changed(boolean open, boolean film) {
         if (me == this) getSystemService(NotificationManager.class).notify(NOTICE, notice(open, film));
     }
 
+    /** Gdy apka na zegarku jest zamknięta, o ruchu mówi powiadomienie. Zepp może je pokazać na zegarku. */
+    @Override
+    public void caught(boolean film, boolean alone) {
+        long now = System.currentTimeMillis();
+        if (!alone || now - told < TELL_EVERY_MS) return;
+        told = now;
+        tell("Aparat wykrył ruch", film ? "Nagrywam film." : "Robię zdjęcie.");
+    }
+
+    @Override
+    public void ended(String why) {
+        tell("Czuwanie zakończone", why);
+    }
+
+    private void tell(String title, String more) {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("ruch", "Wykryty ruch", NotificationManager.IMPORTANCE_DEFAULT));
+        nm.cancel(CAUGHT);
+        nm.notify(CAUGHT, new Notification.Builder(this, "ruch")
+                .setSmallIcon(R.drawable.ic_aparat)
+                .setContentTitle(title)
+                .setContentText(more)
+                .setContentIntent(open(this))
+                .setAutoCancel(true)
+                .build());
+    }
+
     private Notification notice(boolean open, boolean film) {
-        PendingIntent end = PendingIntent.getService(this, film ? 3 : 2, new Intent(this, CameraService.class).setAction(film ? END_FILM : STOP), PendingIntent.FLAG_IMMUTABLE);
+        boolean auto = guards();
+        PendingIntent end = PendingIntent.getService(this, film || auto ? 3 : 2, new Intent(this, CameraService.class).setAction(film || auto ? END_FILM : STOP), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_aparat)
-                .setContentTitle(film ? "Nagrywa film" : open ? "Zegarek używa aparatu" : "Aparat gotowy dla zegarka")
-                .setContentText(film ? "Możesz zgasić ekran, nagrywanie trwa." : open ? null : "Kamera włączy się, gdy otworzysz Aparat na zegarku.")
+                .setContentTitle(film ? "Nagrywa film" : auto ? "Aparat czuwa" : open ? "Zegarek używa aparatu" : "Aparat gotowy dla zegarka")
+                .setContentText(film ? "Możesz zgasić ekran, nagrywanie trwa." : auto ? "Sam zrobi zdjęcie albo film. Możesz zgasić ekran." : open ? null : "Kamera włączy się, gdy otworzysz Aparat na zegarku.")
                 .setContentIntent(open(this))
-                .addAction(new Notification.Action.Builder(null, film ? "Zakończ film" : "Wyłącz", end).build())
+                .addAction(new Notification.Action.Builder(null, auto ? "Zakończ czuwanie" : film ? "Zakończ film" : "Wyłącz", end).build())
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .build();

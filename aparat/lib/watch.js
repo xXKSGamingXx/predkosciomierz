@@ -1,7 +1,7 @@
 import * as hmUI from '@zos/ui'
 import { px } from '@zos/utils'
 import { pauseDropWristScreenOff, setPageBrightTime } from '@zos/display'
-import { Vibrator, VIBRATOR_SCENE_SHORT_LIGHT } from '@zos/sensor'
+import { Vibrator, VIBRATOR_SCENE_DURATION, VIBRATOR_SCENE_SHORT_LIGHT } from '@zos/sensor'
 
 export const C = {
   bg: 0x000000,
@@ -27,16 +27,19 @@ export function keepAwake() {
 }
 
 let vibrator
-export function tick() {
+export function tick(scene = VIBRATOR_SCENE_SHORT_LIGHT) {
   try {
     vibrator = vibrator || new Vibrator()
     vibrator.stop()
-    vibrator.setMode(VIBRATOR_SCENE_SHORT_LIGHT)
+    vibrator.setMode(scene)
     vibrator.start()
   } catch (e) {
     // bez wibracji też ma działać
   }
 }
+
+// Wyraźna wibracja, gdy czuwanie coś złapie.
+export const alarm = () => tick(VIBRATOR_SCENE_DURATION)
 
 // ---------- rysowanie, wymiary w projekcie 480 px ----------
 export const boxOf = (x, y, w, h, radius) => ({ x: px(x), y: px(y), w: px(w), h: px(h), radius: px(radius) })
@@ -78,6 +81,22 @@ export function key(x, y, size, name, onClick) {
     text: '',
     normal_src: name + '.png',
     press_src: name + '_press.png',
+    click_func: () => {
+      tick()
+      onClick()
+    },
+  })
+}
+
+// Podłużny przycisk z napisem.
+export function pill(x, y, w, h, label, onClick) {
+  return hmUI.createWidget(hmUI.widget.BUTTON, {
+    ...boxOf(x, y, w, h, h / 2),
+    text: label,
+    text_size: px(22),
+    color: C.text,
+    normal_color: C.circle,
+    press_color: 0x3b3f44,
     click_func: () => {
       tick()
       onClick()

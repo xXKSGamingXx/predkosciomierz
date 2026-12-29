@@ -18,7 +18,7 @@ export function ask(method, params = {}, timeout = 10000) {
 export const TEXTS = {
   telefon: ['Brak telefonu', 'Podejdź bliżej i sprawdź, czy działa w nim Zepp.'],
   pilot: ['Włącz Pilota', 'Otwórz w telefonie apkę Pilot i przestaw przełącznik.'],
-  stary: ['Stary Pilot', 'Zainstaluj w telefonie Pilota 1.3.0 lub nowszego.'],
+  stary: ['Stary Pilot', 'Zainstaluj w telefonie Pilota 1.4.0 lub nowszego.'],
   aparat: ['Włącz aparat', 'Otwórz w telefonie Pilota i naciśnij „Włącz aparat”. Potem możesz go zgasić.'],
   odmowa: ['Nie połączono', 'Odrzucono w telefonie albo minął czas.'],
   kod: ['Ten sam kod?', 'Otwórz Pilota w telefonie i pozwól, jeśli kod się zgadza.'],

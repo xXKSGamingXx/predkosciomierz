@@ -1,6 +1,6 @@
 # Pilot
 
-Apka na Androida 8 i nowszy, przez którą zegarek steruje Muzą i AudioPółką, [klimatyzacją](../klima) i [aparatem](../aparat) oraz pokazuje [ekran telefonu](../ekran). Pobierz: [pilot-1.3.0.apk](../instalacja/pilot-1.3.0.apk)
+Apka na Androida 8 i nowszy, przez którą zegarek steruje Muzą i AudioPółką, [klimatyzacją](../klima) i [aparatem](../aparat) oraz pokazuje [ekran telefonu](../ekran). Pobierz: [pilot-1.4.0.apk](../instalacja/pilot-1.4.0.apk)
 
 - Z odtwarzaczami łączy się przez [Media3](https://developer.android.com/media/media3) (Apache 2.0), tak jak Android Auto.
 - Na pytania z Zepp odpowiada pod `127.0.0.1:38222`, czyli tylko w obrębie telefonu. Strony otwarte w przeglądarce nie mogą go użyć, inne apki na telefonie mogą sterować odtwarzaniem.
@@ -11,6 +11,8 @@ Apka na Androida 8 i nowszy, przez którą zegarek steruje Muzą i AudioPółką
 ## Aparat
 
 „Włącz aparat” uruchamia usługę z powiadomieniem, dzięki której kamera działa też przy wyłączonym ekranie. Sama kamera (przez [CameraX](https://developer.android.com/media/camera/camerax), Apache 2.0) otwiera się dopiero, gdy na zegarku otwarty jest Aparat. Zdjęcia i filmy trafiają do `DCIM/Pilot`. Bez zgody na mikrofon filmy są nieme.
+
+Czuwanie (`Auto.java`) trzyma kamerę otwartą, aż ktoś je wyłączy. Ruch wykrywa `Motion.java`, klaśnięcia `Claps.java`. Próby obu bez telefonu: `proby/uruchom.sh`
 
 ## Klima poza domem
 

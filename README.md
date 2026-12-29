@@ -55,7 +55,7 @@ W folderze [klima](klima) jest osobna apka do sterowania klimatyzacją.
 
 ## Aparat
 
-W folderze [aparat](aparat) jest apka, która steruje aparatem telefonu: podgląd, zdjęcia, filmy i galeria, także przy wyłączonym ekranie telefonu.
+W folderze [aparat](aparat) jest apka, która steruje aparatem telefonu: podgląd, zdjęcia, filmy, galeria i monitoring, który nagrywa po wykryciu ruchu. Działa też przy wyłączonym ekranie telefonu.
 
 ## Ekran telefonu na zegarku
 

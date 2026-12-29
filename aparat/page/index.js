@@ -1,9 +1,9 @@
 import { GESTURE_LEFT, GESTURE_RIGHT, GESTURE_UP, offGesture, onGesture } from '@zos/interaction'
 import { localStorage } from '@zos/storage'
 import { createFrames } from '../lib/frames.js'
-import { CHANGE, LABEL, PROBLEM, START, clock, place, placePhoto, times, zoomTo } from '../lib/look.js'
+import { AUTO, AUTO_NAME, CHANGE, LABEL, PROBLEM, START, clock, guard, place, placePhoto, times, zoomTo } from '../lib/look.js'
 import { TEXTS, ask } from '../lib/phone.js'
-import { C, box, boxOf, finger, glass, image, keepAwake, key, picture, remove, setMore, setSrc, setText, setVisible, text, tick } from '../lib/watch.js'
+import { C, alarm, box, boxOf, finger, glass, image, keepAwake, key, picture, pill, remove, setMore, setSrc, setText, setVisible, text, tick } from '../lib/watch.js'
 
 const PING_MS = 2000
 const HINT_MS = 1800
@@ -11,7 +11,7 @@ const REVIEW_MS = 2600
 const PHOTO_MS = 20000
 const TAP = 14 // tyle pikseli palec może się przesunąć przy dotknięciu
 const SCALE = 466 / 480
-const PILL = [165, 20, 150, 38, 23]
+const PILL = [150, 20, 180, 38, 23]
 
 // Zwykła zmienna zamiast this: zegarek woła część funkcji bez niego.
 let view = null
@@ -34,7 +34,7 @@ function createView() {
   let grid = []
   let pane = null
   let controls = []
-  let pill = null
+  let bar = null
   let shutter = null
   let shutterKind = ''
   let thumb = null
@@ -49,6 +49,11 @@ function createView() {
   let noted = ''
   let menu = []
   let labels = {}
+  let tab = 0
+  let armed = 0 // czuwanie trwa, numer trybu
+  let startAt = 0
+  let caughtCount = 0
+  let moving = 0
   let over = [] // świeże zdjęcie albo galeria
   let overTimer
   let photo = null
@@ -106,10 +111,10 @@ function createView() {
     // szyba zbiera dotyk z całego ekranu, więc miejsce liczy się od rogu zegarka
     pane = glass()
     finger(pane, touched)
-    pill = { back: box(165, 20, 150, 38, 19, 0x17181a), text: text(...PILL, C.text, '') }
-    pill.wide = box(70, 66, 340, 42, 21, 0x17181a)
-    pill.hint = text(80, 66, 320, 42, 22, C.text, '')
-    controls = [pill.back, pill.text, pill.wide, pill.hint, key(100, 376, 64, 'k_galeria', openGallery), key(316, 376, 64, 'k_menu', openMenu)]
+    bar = { back: box(150, 20, 180, 38, 19, 0x17181a), text: text(...PILL, C.text, '') }
+    bar.wide = box(70, 66, 340, 42, 21, 0x17181a)
+    bar.hint = text(80, 66, 320, 42, 22, C.text, '')
+    controls = [bar.back, bar.text, bar.wide, bar.hint, key(100, 376, 64, 'k_galeria', openGallery), key(316, 376, 64, 'k_menu', openMenu)]
     drawThumb()
     paint()
   }
@@ -126,17 +131,27 @@ function createView() {
 
   function paint() {
     if (!rect || mode !== 'live') return
-    const kind = filmFrom ? 'stop' : shotAt ? 'anuluj' : s.robi ? 'czeka' : look.film ? 'film' : 'zdjecie'
+    const kind = armed ? 'koniec' : look.auto ? 'czuwaj' : filmFrom ? 'stop' : shotAt ? 'anuluj' : s.robi ? 'czeka' : look.film ? 'film' : 'zdjecie'
     if (kind !== shutterKind) {
       if (shutter) remove([shutter])
       shutterKind = kind
       shutter = key(194, 378, 92, 'k_' + kind, shoot)
     }
-    setLine(pill.text, filmFrom ? '● ' + clock(Date.now() - filmFrom) : [times(zoom), look.czas && !look.film ? look.czas + ' s' : ''].filter(Boolean).join('  '), filmFrom ? C.rec : C.text)
-    const say = Date.now() < hintUntil ? hint : s.blad ? PROBLEM[s.blad] || PROBLEM.aparat : s.robi ? 'Zapisuję, nie ruszaj telefonu' : ''
-    setText(pill.hint, say)
-    setVisible(pill.hint, !!say)
-    setVisible(pill.wide, !!say)
+    const wait = startAt ? Math.ceil((startAt - Date.now()) / 1000) : 0
+    const status = filmFrom
+      ? '● ' + clock(Date.now() - filmFrom)
+      : wait > 0
+        ? 'Start za ' + wait + ' s'
+        : armed
+          ? 'Czuwa · ' + caughtCount
+          : look.auto
+            ? AUTO_NAME[look.auto]
+            : [times(zoom), look.czas && !look.film ? look.czas + ' s' : '', look.seria > 1 && !look.film ? '×' + look.seria : ''].filter(Boolean).join('  ')
+    setLine(bar.text, status, filmFrom ? C.rec : armed || look.auto ? C.accent : C.text)
+    const say = Date.now() < hintUntil ? hint : s.blad ? PROBLEM[s.blad] || PROBLEM.aparat : s.robi && !armed ? 'Zapisuję, nie ruszaj telefonu' : ''
+    setText(bar.hint, say)
+    setVisible(bar.hint, !!say)
+    setVisible(bar.wide, !!say)
     count()
   }
 
@@ -169,6 +184,16 @@ function createView() {
     shotAt = x.licz ? now + x.licz : 0
     // Ustawienia telefonu bierzemy tylko wtedy, gdy ma jeden aparat albo jest w połowie filmu.
     // W innych przypadkach różnica znaczy, że jeszcze się przełącza.
+    const was = armed
+    armed = x.auto || 0
+    startAt = x.start ? now + x.start : 0
+    if (armed) {
+      // po otwarciu apki czuwanie mogło już trwać
+      if (look.auto !== armed) look = { ...look, auto: armed, film: x.film, przod: x.przod }
+      if (was && (x.zlap > caughtCount || (x.ruch && !moving))) alarm()
+      caughtCount = x.zlap
+      moving = x.ruch || 0
+    } else if (was) say('Czuwanie zakończone')
     const only = x.jeden && x.przod !== look.przod
     if (only || (filmFrom && now - lookAt > 3500 && (x.film !== look.film || x.przod !== look.przod))) {
       if (only && !filmFrom) say('Telefon nie ma tego aparatu')
@@ -182,29 +207,35 @@ function createView() {
     ask('pilot', q).then((r) => {
       if (closed) return
       if (r.s) update(r.s)
-      if (r.e === 'czeka') say('Aparat jeszcze się włącza')
+      if (q.do === 'czuwaj' && !r.e && !('auto' in (r.s || {}))) say('Zainstaluj Pilota 1.4.0', 4000)
+      else if (r.e === 'mikrofon') say('Zezwól Pilotowi na mikrofon', 4000)
+      else if (r.e === 'czeka') say('Aparat jeszcze się włącza')
       else if (r.e && r.e !== 'robi' && r.e !== 'ostrosc') say('Nie doszło, spróbuj znowu')
       else if (then) then(r)
     })
   }
 
   function shoot() {
+    if (look.auto) return armed ? send({ do: 'czuwaj', on: 0 }) : send(guard(look), () => say('Działa też po zamknięciu apki', 3500))
     if (s.robi && !filmFrom) return
     if (look.film) return send({ do: 'film', on: filmFrom ? 0 : 1 })
-    send({ do: 'strzal', czas: shotAt ? 0 : look.czas })
+    send({ do: 'strzal', czas: shotAt ? 0 : look.czas, seria: look.seria })
   }
 
   function change(what) {
-    if ((filmFrom || shotAt) && (what === 'film' || what === 'przod')) return false
+    const big = what === 'film' || what === 'przod' || AUTO.indexOf(what) > 0
+    if ((filmFrom || shotAt || armed) && big) return false
     look = { ...look, ...CHANGE[what](look) }
-    if (what === 'film' || what === 'przod') zoom = 1
+    if (big) zoom = 1
     lookAt = Date.now()
     try {
-      localStorage.setItem('aparat', JSON.stringify(look))
+      localStorage.setItem('aparat', JSON.stringify({ ...look, auto: 0, film: look.auto ? 0 : look.film }))
     } catch (e) {
       // najwyżej nie zapamięta
     }
     ping()
+    // zmiana ustawień w czasie czuwania działa od razu
+    if (armed) send(guard(look))
     return true
   }
 
@@ -251,6 +282,15 @@ function createView() {
 
   // Gdy zegarek sam rozpozna gest, puszczenie palca może do nas nie dojść.
   function swiped(g) {
+    if (mode === 'menu') {
+      if (Date.now() - acted > 400 && (g === GESTURE_LEFT || g === GESTURE_RIGHT)) {
+        acted = Date.now()
+        // w prawo z pierwszej strony wraca do aparatu
+        if (g === GESTURE_RIGHT && !tab) closeMenu()
+        else drawMenu(g === GESTURE_LEFT ? 1 : 0)
+      }
+      return true
+    }
     if (mode === 'gallery') {
       if (Date.now() - acted > 400) {
         if (g === GESTURE_LEFT) turnPage(1)
@@ -269,35 +309,58 @@ function createView() {
     return true
   }
 
-  // ---------- menu ----------
+  // ---------- menu, dwie strony ----------
+  const TABS = [
+    ['film', 'przod', 'lampa', 'czas', 'jasnosc', 'siatka', 'galeria', 'ostr', 'zamknij'],
+    ['ruchfilm', 'ruchfoto', 'klask', 'coczas', 'czul', 'po', 'start', 'seria', 'zamknij'],
+  ]
+
   function openMenu() {
     if (mode !== 'live') return
     mode = 'menu'
     frames.hold(true)
-    const names = ['film', 'przod', 'lampa', 'czas', 'jasnosc', 'siatka', 'galeria', 'ostr', 'zamknij']
+    drawMenu(look.auto ? 1 : 0)
+  }
+
+  function drawMenu(page) {
+    const old = menu.splice(0)
+    tab = page
     menu.push(box(0, 0, 480, 480, 0, C.bg))
+    // przesunięcie w bok zmienia stronę
+    const back = glass()
+    finger(back, (a, b) => {
+      if (Math.abs(b.x - a.x) < 40 || Math.abs(b.x - a.x) < Math.abs(b.y - a.y)) return
+      acted = Date.now()
+      drawMenu(b.x < a.x ? 1 : 0)
+    })
+    menu.push(back)
     labels = {}
-    names.forEach((name, i) => {
+    TABS[tab].forEach((name, i) => {
       const cx = 122 + (i % 3) * 118
-      const y = 54 + Math.floor(i / 3) * 122
+      const y = 44 + Math.floor(i / 3) * 116
       const click = () => {
         if (name === 'zamknij') return closeMenu()
         if (name === 'galeria') {
           closeMenu()
           return openGallery()
         }
-        if (!change(name)) return setText(labels[name], filmFrom ? 'Trwa film' : 'Odlicza')
+        if (!change(name)) return setText(labels[name], armed ? 'Czuwa' : filmFrom ? 'Trwa film' : 'Odlicza')
+        // wybrany tryb ma inny przycisk
+        if (AUTO.indexOf(name) > 0) return drawMenu(tab)
         paintMenu()
       }
-      menu.push(key(cx - 38, y, 76, 'm_' + name, click))
-      menu.push((labels[name] = text(cx - 59, y + 76, 118, 28, 20, C.label, name === 'zamknij' ? 'Zamknij' : 'Galeria')))
+      const on = AUTO.indexOf(name) > 0 && AUTO.indexOf(name) === look.auto
+      menu.push(key(cx - 38, y, 76, 'm_' + name + (on ? '_on' : ''), click))
+      menu.push((labels[name] = text(cx - 59, y + 75, 118, 28, 19, on ? C.accent : C.label, name === 'zamknij' ? 'Zamknij' : 'Galeria')))
     })
+    menu.push(pill(165, 402, 150, 46, tab ? 'Aparat' : 'Tryby auto', () => drawMenu(tab ? 0 : 1)))
     paintMenu()
+    remove(old)
   }
 
   function paintMenu() {
     if (!menu.length) return
-    for (const name of Object.keys(LABEL)) setText(labels[name], LABEL[name](look))
+    for (const name of Object.keys(labels)) if (LABEL[name]) setText(labels[name], LABEL[name](look))
   }
 
   function closeMenu() {
@@ -481,7 +544,8 @@ function createView() {
     }
     let [title, more] = TEXTS[state.e] || TEXTS.blad
     if (!state.e) [title, more] = [PROBLEM[s.blad] || PROBLEM.aparat, 'Zamknij w telefonie inne apki z aparatem. Próbuję dalej.']
-    if (state.e === 'telefon' && filmFrom) more = 'Film nagrywa się dalej. Podejdź bliżej, żeby go zakończyć.'
+    if (state.e === 'telefon' && armed) more = 'Czuwanie trwa dalej w telefonie. Podejdź bliżej, żeby je zakończyć.'
+    else if (state.e === 'telefon' && filmFrom) more = 'Film nagrywa się dalej. Podejdź bliżej, żeby go zakończyć.'
     if (state.kod) note.push(text(60, 80, 360, 110, 104, C.accent, state.kod, { number: true }))
     else note.push(image(200, 84, 80, 'logo_s.png'))
     note.push(text(50, 192, 380, 50, 32, C.text, title))
@@ -490,7 +554,7 @@ function createView() {
 
   // ---------- łączność ----------
   function ping(nowy) {
-    const { siatka, czas, ...send } = look
+    const { siatka, czas, auto, czul, po, start, seria, ...send } = look
     ask('zyje', { look: { ...send, zoom }, galeria: mode === 'gallery' ? 1 : 0, ...(nowy ? { nowy: 1 } : {}) }).then((r) => {
       if (closed) return
       state = r

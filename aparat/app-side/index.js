@@ -129,7 +129,9 @@ AppSideService(
       if (this.want) return
       // świeżo zrobione zdjęcie idzie na zegarek samo, a po otwarciu apki miniatura ostatniego
       if (this.done === undefined && s.foto) this.want = { q: { id: s.foto, mini: 1 } }
-      else if (s.zrobione > this.done) this.want = { q: { id: s.foto }, fresh: true }
+      // w serii pokazujemy ostatnie, a w czasie czuwania zmienia się tylko miniatura
+      else if (s.zrobione > this.done && !s.robi) this.want = s.auto ? { q: { id: s.foto, mini: 1 } } : { q: { id: s.foto }, fresh: true }
+      else if (s.zrobione > this.done) return
       this.done = s.zrobione
     },
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CHANGE, LABEL, START, clock, place, placePhoto, times, zoomTo } from '../lib/look.js'
+import { AUTO, CHANGE, LABEL, START, clock, guard, place, placePhoto, times, zoomTo } from '../lib/look.js'
 
 test('zbliżenie zostaje w granicach telefonu', () => {
   assert.equal(zoomTo(1, 1, 0.6, 8), 2)
@@ -16,7 +16,7 @@ test('zbliżenie zostaje w granicach telefonu', () => {
 })
 
 test('ustawienia wracają do początku i zawsze mają napis', () => {
-  for (const name of Object.keys(CHANGE)) {
+  for (const name of Object.keys(CHANGE).filter((n) => !AUTO.includes(n))) {
     let l = { ...START }
     let n = 0
     do {
@@ -46,4 +46,19 @@ test('obraz nie wchodzi na przyciski i prawie cały mieści się w kole', () => 
     const p = placePhoto(w, h)
     assert.ok(p.y >= 0 && p.y + p.h <= 388)
   }
+})
+
+test('tryb automatyczny jest jeden naraz i sam wybiera film albo zdjęcia', () => {
+  let l = { ...START }
+  l = { ...l, ...CHANGE.ruchfilm(l) }
+  assert.deepEqual([l.auto, l.film], [1, 1])
+  assert.equal(LABEL.po(l), 'Film +10 s')
+  l = { ...l, ...CHANGE.klask(l) }
+  assert.deepEqual([l.auto, l.film], [3, 0])
+  assert.equal(guard(l).co, 3)
+  l = { ...l, ...CHANGE.klask(l) }
+  assert.deepEqual([l.auto, l.film], [0, 0])
+  l = { ...l, ...CHANGE.ruchfilm(l) }
+  assert.equal({ ...l, ...CHANGE.film(l) }.auto, 0)
+  for (const auto of [1, 2, 3, 4]) for (const po of [5, 10, 30, 60]) assert.ok(LABEL.po({ auto, po }).length <= 12)
 })
