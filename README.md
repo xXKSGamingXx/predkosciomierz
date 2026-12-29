@@ -53,6 +53,10 @@ Czcionka cyfr to Zepp OS Number Condensed z [materiałów Zepp dla twórców](ht
 
 W folderze [klima](klima) jest osobna apka do sterowania klimatyzacją.
 
+## Aparat
+
+W folderze [aparat](aparat) jest apka, która steruje aparatem telefonu: podgląd, zdjęcia, filmy i galeria, także przy wyłączonym ekranie telefonu.
+
 ## Ekran telefonu na zegarku
 
 W folderze [ekran](ekran) jest apka, która pokazuje na zegarku ekran telefonu na żywo i steruje filmem.

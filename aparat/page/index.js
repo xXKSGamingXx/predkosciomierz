@@ -1,0 +1,568 @@
+import { GESTURE_LEFT, GESTURE_RIGHT, GESTURE_UP, offGesture, onGesture } from '@zos/interaction'
+import { localStorage } from '@zos/storage'
+import { createFrames } from '../lib/frames.js'
+import { CHANGE, LABEL, PROBLEM, START, clock, place, placePhoto, times, zoomTo } from '../lib/look.js'
+import { TEXTS, ask } from '../lib/phone.js'
+import { C, box, boxOf, finger, glass, image, keepAwake, key, picture, remove, setMore, setSrc, setText, setVisible, text, tick } from '../lib/watch.js'
+
+const PING_MS = 2000
+const HINT_MS = 1800
+const REVIEW_MS = 2600
+const PHOTO_MS = 20000
+const TAP = 14 // tyle pikseli palec może się przesunąć przy dotknięciu
+const SCALE = 466 / 480
+const PILL = [165, 20, 150, 38, 23]
+
+// Zwykła zmienna zamiast this: zegarek woła część funkcji bez niego.
+let view = null
+
+function createView() {
+  let closed = false
+  let timers = []
+  let mode = 'live' // live, menu, review, gallery
+  let state = { e: 'start' } // łączność
+  let s = {} // stan aparatu z telefonu
+  let look = { ...START }
+  let zoom = 1
+  let lookAt = 0
+  let filmFrom = 0
+  let shotAt = 0
+
+  let pic = null
+  let shape = ''
+  let rect = null
+  let grid = []
+  let pane = null
+  let controls = []
+  let pill = null
+  let shutter = null
+  let shutterKind = ''
+  let thumb = null
+  let thumbSrc = ''
+  let number = null
+  let ring = null
+  let ringTimer
+  let hint = ''
+  let hintUntil = 0
+
+  let note = []
+  let noted = ''
+  let menu = []
+  let labels = {}
+  let over = [] // świeże zdjęcie albo galeria
+  let overTimer
+  let photo = null
+  let photoPic = null
+  let caption = null
+  let waiting = 0
+  let sure = 0
+  let failed = false
+  let acted = 0
+  let gestureTimer
+  const frames = createFrames(draw, arrived)
+
+  const setLine = (w, value, color) => {
+    const [x, y, width, h, size] = PILL
+    const r = boxOf(x, y, width, h, size)
+    setMore(w, { x: r.x, y: r.y, w: r.w, h: r.h, text_size: r.radius, color, text: value })
+  }
+  const real = (r) => ({ x: Math.round(r.x * SCALE), y: Math.round(r.y * SCALE), w: Math.round(r.w * SCALE), h: Math.round(r.h * SCALE) })
+
+  // ---------- podgląd ----------
+  function draw(f) {
+    if (closed) return
+    const now = f.w + 'x' + f.h
+    if (pic && shape === now) setSrc(pic, f.src)
+    else {
+      const old = pic
+      shape = now
+      rect = real(place(f.w, f.h))
+      // nowy obraz ląduje na wierzchu, więc wszystko nad nim rysujemy od nowa
+      pic = picture(rect, f.src)
+      finger(pic, touched)
+      if (old) remove([old])
+      drawControls()
+    }
+    if (noted) message()
+  }
+
+  function drawControls() {
+    remove(grid)
+    remove(controls)
+    if (pane) remove([pane])
+    if (shutter) remove([shutter])
+    if (thumb) remove([thumb])
+    if (number) remove([number])
+    if (ring) remove([ring])
+    shutter = thumb = number = ring = pane = null
+    shutterKind = ''
+    if (!rect) return
+    if (look.siatka) {
+      const r = { x: rect.x / SCALE, y: rect.y / SCALE, w: rect.w / SCALE, h: rect.h / SCALE }
+      for (const k of [1, 2]) {
+        grid.push(box(r.x + (r.w * k) / 3, r.y, 2, r.h, 0, 0xffffff, 90), box(r.x, r.y + (r.h * k) / 3, r.w, 2, 0, 0xffffff, 90))
+      }
+    }
+    // szyba zbiera dotyk z całego ekranu, więc miejsce liczy się od rogu zegarka
+    pane = glass()
+    finger(pane, touched)
+    pill = { back: box(165, 20, 150, 38, 19, 0x17181a), text: text(...PILL, C.text, '') }
+    pill.wide = box(70, 66, 340, 42, 21, 0x17181a)
+    pill.hint = text(80, 66, 320, 42, 22, C.text, '')
+    controls = [pill.back, pill.text, pill.wide, pill.hint, key(100, 376, 64, 'k_galeria', openGallery), key(316, 376, 64, 'k_menu', openMenu)]
+    drawThumb()
+    paint()
+  }
+
+  function drawThumb() {
+    if (thumb) remove([thumb])
+    thumb = null
+    if (!thumbSrc || !rect) return
+    thumb = picture(real({ x: 100, y: 376, w: 64, h: 64 }), thumbSrc)
+    finger(thumb, () => mode === 'live' && openGallery())
+  }
+
+  const left = () => (shotAt ? Math.max(1, Math.ceil((shotAt - Date.now()) / 1000)) : 0)
+
+  function paint() {
+    if (!rect || mode !== 'live') return
+    const kind = filmFrom ? 'stop' : shotAt ? 'anuluj' : s.robi ? 'czeka' : look.film ? 'film' : 'zdjecie'
+    if (kind !== shutterKind) {
+      if (shutter) remove([shutter])
+      shutterKind = kind
+      shutter = key(194, 378, 92, 'k_' + kind, shoot)
+    }
+    setLine(pill.text, filmFrom ? '● ' + clock(Date.now() - filmFrom) : [times(zoom), look.czas && !look.film ? look.czas + ' s' : ''].filter(Boolean).join('  '), filmFrom ? C.rec : C.text)
+    const say = Date.now() < hintUntil ? hint : s.blad ? PROBLEM[s.blad] || PROBLEM.aparat : s.robi ? 'Zapisuję, nie ruszaj telefonu' : ''
+    setText(pill.hint, say)
+    setVisible(pill.hint, !!say)
+    setVisible(pill.wide, !!say)
+    count()
+  }
+
+  let counted = 0
+  function count() {
+    const n = left()
+    if (n === counted && !!number === !!n) return
+    if (number && !n) {
+      remove([number])
+      number = null
+    } else if (!number) number = text(120, 116, 240, 170, 150, C.text, String(n), { number: true })
+    else setText(number, String(n))
+    counted = n
+    if (n) tick()
+  }
+
+  function say(value, ms = HINT_MS) {
+    hint = value
+    hintUntil = Date.now() + ms
+    paint()
+  }
+
+  // ---------- stan aparatu ----------
+  function update(x) {
+    // paczka z klatkami mogła wyjść z telefonu przed ostatnią odpowiedzią
+    if (!x || closed || (s.t && x.t < s.t && s.t - x.t < 60000)) return
+    s = x
+    const now = Date.now()
+    filmFrom = 'nagr' in x ? now - x.nagr : 0
+    shotAt = x.licz ? now + x.licz : 0
+    // Ustawienia telefonu bierzemy tylko wtedy, gdy ma jeden aparat albo jest w połowie filmu.
+    // W innych przypadkach różnica znaczy, że jeszcze się przełącza.
+    const only = x.jeden && x.przod !== look.przod
+    if (only || (filmFrom && now - lookAt > 3500 && (x.film !== look.film || x.przod !== look.przod))) {
+      if (only && !filmFrom) say('Telefon nie ma tego aparatu')
+      look = { ...look, film: only && !filmFrom ? look.film : x.film, przod: x.przod }
+      paintMenu()
+    }
+    paint()
+  }
+
+  function send(q, then) {
+    ask('pilot', q).then((r) => {
+      if (closed) return
+      if (r.s) update(r.s)
+      if (r.e === 'czeka') say('Aparat jeszcze się włącza')
+      else if (r.e && r.e !== 'robi' && r.e !== 'ostrosc') say('Nie doszło, spróbuj znowu')
+      else if (then) then(r)
+    })
+  }
+
+  function shoot() {
+    if (s.robi && !filmFrom) return
+    if (look.film) return send({ do: 'film', on: filmFrom ? 0 : 1 })
+    send({ do: 'strzal', czas: shotAt ? 0 : look.czas })
+  }
+
+  function change(what) {
+    if ((filmFrom || shotAt) && (what === 'film' || what === 'przod')) return false
+    look = { ...look, ...CHANGE[what](look) }
+    if (what === 'film' || what === 'przod') zoom = 1
+    lookAt = Date.now()
+    try {
+      localStorage.setItem('aparat', JSON.stringify(look))
+    } catch (e) {
+      // najwyżej nie zapamięta
+    }
+    ping()
+    return true
+  }
+
+  // ---------- dotyk ----------
+  function touched(a, b) {
+    if (mode !== 'live' || !rect) return
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    acted = Date.now()
+    if (Math.abs(dx) < TAP && Math.abs(dy) < TAP) return focus(a)
+    if (Math.abs(dy) > Math.abs(dx)) return zoomBy(dy < 0 ? 1 : -1)
+    // w prawo to wyjście z apki
+    if (dx < 0) swap()
+  }
+
+  function focus(a) {
+    const x = (a.x - rect.x) / rect.w
+    const y = (a.y - rect.y) / rect.h
+    if (x < 0 || x > 1 || y < 0 || y > 1) return
+    if (ring) remove([ring])
+    ring = image(a.x / SCALE - 38, a.y / SCALE - 38, 76, 'cel.png')
+    clearTimeout(ringTimer)
+    ringTimer = setTimeout(() => {
+      if (ring) remove([ring])
+      ring = null
+    }, 1200)
+    send({ do: 'ostrosc', x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 })
+  }
+
+  function zoomBy(dir) {
+    const z = zoomTo(zoom, dir, s.zmin, s.zmax)
+    if (z === zoom) return say(dir > 0 ? 'Bliżej się nie da' : 'Dalej się nie da')
+    zoom = z
+    tick()
+    paint()
+    ping()
+  }
+
+  function swap() {
+    if (!change('film')) return say('Najpierw zakończ')
+    tick()
+    say(look.film ? 'Film' : 'Zdjęcia')
+  }
+
+  // Gdy zegarek sam rozpozna gest, puszczenie palca może do nas nie dojść.
+  function swiped(g) {
+    if (mode === 'gallery') {
+      if (Date.now() - acted > 400) {
+        if (g === GESTURE_LEFT) turnPage(1)
+        if (g === GESTURE_RIGHT) turnPage(-1)
+      }
+      return true
+    }
+    if (g === GESTURE_RIGHT) return false
+    if (!rect || mode !== 'live') return true
+    clearTimeout(gestureTimer)
+    gestureTimer = setTimeout(() => {
+      if (closed || mode !== 'live' || Date.now() - acted < 600) return
+      if (g === GESTURE_LEFT) swap()
+      else zoomBy(g === GESTURE_UP ? 1 : -1)
+    }, 250)
+    return true
+  }
+
+  // ---------- menu ----------
+  function openMenu() {
+    if (mode !== 'live') return
+    mode = 'menu'
+    frames.hold(true)
+    const names = ['film', 'przod', 'lampa', 'czas', 'jasnosc', 'siatka', 'galeria', 'ostr', 'zamknij']
+    menu.push(box(0, 0, 480, 480, 0, C.bg))
+    labels = {}
+    names.forEach((name, i) => {
+      const cx = 122 + (i % 3) * 118
+      const y = 54 + Math.floor(i / 3) * 122
+      const click = () => {
+        if (name === 'zamknij') return closeMenu()
+        if (name === 'galeria') {
+          closeMenu()
+          return openGallery()
+        }
+        if (!change(name)) return setText(labels[name], filmFrom ? 'Trwa film' : 'Odlicza')
+        paintMenu()
+      }
+      menu.push(key(cx - 38, y, 76, 'm_' + name, click))
+      menu.push((labels[name] = text(cx - 59, y + 76, 118, 28, 20, C.label, name === 'zamknij' ? 'Zamknij' : 'Galeria')))
+    })
+    paintMenu()
+  }
+
+  function paintMenu() {
+    if (!menu.length) return
+    for (const name of Object.keys(LABEL)) setText(labels[name], LABEL[name](look))
+  }
+
+  function closeMenu() {
+    remove(menu)
+    if (mode !== 'menu') return
+    live()
+  }
+
+  function live() {
+    mode = 'live'
+    frames.hold(false)
+    drawControls()
+  }
+
+  // ---------- zdjęcia ----------
+  function arrived(p, src) {
+    if (closed) return
+    if (p.nr === 0 || !thumbSrc) {
+      thumbSrc = src[src.length - 1]
+      if (mode === 'live') drawThumb()
+    }
+    if (p.mini) return
+    if (p.nowe) {
+      if (mode === 'live') showPhoto('review', p, src[0])
+      else if (mode === 'gallery' && photo) turnPage(-photo.nr, true)
+    } else if (mode === 'gallery') showPhoto('gallery', p, src[0])
+  }
+
+  function showPhoto(where, p, src) {
+    mode = where
+    frames.hold(true)
+    photo = p
+    waiting = 0
+    sure = 0
+    failed = false
+    drawOver(src)
+    clearTimeout(overTimer)
+    if (where === 'review') overTimer = setTimeout(() => mode === 'review' && closeOver(), REVIEW_MS)
+  }
+
+  function drawOver(src) {
+    const old = over.slice()
+    over = [box(0, 0, 480, 480, 0, C.bg)]
+    photoPic = null
+    if (src) {
+      photoPic = real(placePhoto(photo.w, photo.h))
+      over.push(picture(photoPic, src))
+    }
+    const cover = glass()
+    finger(cover, touchedPhoto)
+    over.push(cover)
+    if (mode === 'review') {
+      over.push(text(90, 392, 300, 40, 26, C.text, photo.ms === undefined ? 'Zdjęcie zapisane' : 'Film zapisany'))
+      caption = null
+    } else {
+      over.push(box(140, 20, 200, 38, 19, 0x17181a), (caption = text(140, 20, 200, 38, 22, C.text, '')))
+      over.push(key(148, 388, 72, 'g_usun', erase), key(260, 388, 72, 'g_wroc', closeOver))
+      paintCaption()
+    }
+    remove(old)
+  }
+
+  function paintCaption() {
+    if (!caption) return
+    const now = Date.now()
+    if (waiting && now - waiting > PHOTO_MS) waiting = 0
+    if (sure && now - sure > 3500) sure = 0
+    const count = photo ? photo.nr + 1 + ' z ' + photo.ile : ''
+    setText(caption, sure ? 'Usunąć na pewno?' : waiting ? 'Wczytuję…' : failed ? 'Nie wczytało się' : !photo ? 'Brak zdjęć' : photo.ms === undefined ? count : 'Film ' + clock(photo.ms))
+  }
+
+  function openGallery() {
+    if (mode !== 'live') return
+    mode = 'gallery'
+    frames.hold(true)
+    photo = null
+    waiting = 0
+    failed = false
+    drawOver('')
+    ping()
+    load({ nr: 0 })
+  }
+
+  function load(q) {
+    if (waiting) return
+    waiting = Date.now()
+    sure = 0
+    failed = false
+    paintCaption()
+    ask('foto', q, PHOTO_MS).then((r) => {
+      if (closed || mode !== 'gallery' || !r.e) return
+      waiting = 0
+      if (r.e === 'pusto') photo = null
+      else failed = true
+      paintCaption()
+    })
+  }
+
+  function turnPage(by, force) {
+    if (!photo || (waiting && !force)) return
+    acted = Date.now()
+    const nr = photo.nr + by
+    if (nr < 0) return closeOver()
+    if (nr >= photo.ile) return setText(caption, 'To już ostatnie')
+    if (force) waiting = 0
+    load({ nr })
+  }
+
+  function touchedPhoto(a, b) {
+    if (mode === 'review') {
+      closeOver()
+      return openGallery()
+    }
+    // stuknięcie po nieudanym wczytaniu próbuje jeszcze raz
+    if (mode === 'gallery' && failed) return load(photo ? { id: photo.id } : { nr: 0 })
+    if (mode !== 'gallery' || !photo || !photoPic) return
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    if (Math.abs(dx) > TAP || Math.abs(dy) > TAP) {
+      if (Math.abs(dx) > Math.abs(dy)) turnPage(dx < 0 ? 1 : -1)
+      return
+    }
+    // stuknięcie przybliża zdjęcie w tym miejscu, żeby sprawdzić ostrość
+    if (photo.ms !== undefined) return
+    if (photo.k > 1) return load({ id: photo.id })
+    const x = (a.x - photoPic.x) / photoPic.w
+    const y = (a.y - photoPic.y) / photoPic.h
+    if (x >= 0 && x <= 1 && y >= 0 && y <= 1) load({ id: photo.id, k: 3, x, y })
+  }
+
+  function erase() {
+    if (!photo || waiting) return
+    if (!sure) {
+      sure = Date.now()
+      return paintCaption()
+    }
+    const { id, nr } = photo
+    sure = 0
+    waiting = Date.now()
+    paintCaption()
+    ask('pilot', { do: 'usun', id }).then((r) => {
+      if (closed) return
+      waiting = 0
+      if (r.e) return paintCaption()
+      if (!r.ile) thumbSrc = ''
+      if (mode !== 'gallery') return
+      if (r.ile) return load({ nr: Math.min(nr, r.ile - 1) })
+      photo = null
+      drawOver('')
+    })
+  }
+
+  function closeOver() {
+    clearTimeout(overTimer)
+    const back = mode === 'gallery'
+    live()
+    remove(over)
+    over = []
+    caption = null
+    photo = null
+    if (back) ping()
+  }
+
+  // ---------- komunikaty zamiast obrazu ----------
+  function message() {
+    const last = frames.last()
+    const ok = last && (Date.now() - last < 6000 || !state.e)
+    const what = ok && mode !== 'review' ? '' : mode === 'review' ? '' : state.e === 'start' ? 'start' : state.e ? state.e + (state.kod || '') : s.blad ? 'blad ' + s.blad : 'start'
+    if (what === noted) return
+    noted = what
+    remove(note)
+    if (!what) return
+    if (mode === 'menu') closeMenu()
+    if (mode === 'gallery') closeOver()
+    note.push(box(0, 0, 480, 480, 0, C.bg))
+    if (what === 'start') {
+      note.push(image(180, 122, 120, 'logo.png'))
+      note.push(text(80, 262, 320, 48, 34, C.text, 'Aparat'))
+      note.push(text(80, 310, 320, 36, 24, C.label, state.e ? 'Łączę z telefonem…' : 'Otwieram aparat…'))
+      return
+    }
+    let [title, more] = TEXTS[state.e] || TEXTS.blad
+    if (!state.e) [title, more] = [PROBLEM[s.blad] || PROBLEM.aparat, 'Zamknij w telefonie inne apki z aparatem. Próbuję dalej.']
+    if (state.e === 'telefon' && filmFrom) more = 'Film nagrywa się dalej. Podejdź bliżej, żeby go zakończyć.'
+    if (state.kod) note.push(text(60, 80, 360, 110, 104, C.accent, state.kod, { number: true }))
+    else note.push(image(200, 84, 80, 'logo_s.png'))
+    note.push(text(50, 192, 380, 50, 32, C.text, title))
+    note.push(text(70, 246, 340, 120, 25, C.label, more, { wrap: true }))
+  }
+
+  // ---------- łączność ----------
+  function ping(nowy) {
+    const { siatka, czas, ...send } = look
+    ask('zyje', { look: { ...send, zoom }, galeria: mode === 'gallery' ? 1 : 0, ...(nowy ? { nowy: 1 } : {}) }).then((r) => {
+      if (closed) return
+      state = r
+      if (r.s) update(r.s)
+      message()
+    })
+  }
+
+  return {
+    open() {
+      try {
+        look = { ...look, ...JSON.parse(localStorage.getItem('aparat', '{}')) }
+      } catch (e) {
+        // zostają ustawienia domyślne
+      }
+      keepAwake()
+      box(0, 0, 480, 480, 0, C.bg)
+      message()
+      frames.clean()
+      getApp()._options.globalData.onFile = (file) => {
+        if (file.params && file.params.s) update(file.params.s)
+        frames.receive(file)
+      }
+      onGesture({ callback: swiped })
+      this.resume(true)
+    },
+    resume(first) {
+      timers.forEach((t) => clearInterval(t))
+      timers = [
+        setInterval(() => frames.tick(), 20),
+        setInterval(() => ping(), PING_MS),
+        setInterval(() => {
+          message()
+          paint()
+          if (mode === 'gallery') paintCaption()
+        }, 250),
+      ]
+      ping(first)
+    },
+    pause() {
+      timers.forEach((t) => clearInterval(t))
+      timers = []
+    },
+    close() {
+      this.pause()
+      closed = true
+      ;[gestureTimer, ringTimer, overTimer].forEach((t) => clearTimeout(t))
+      offGesture()
+      getApp()._options.globalData.onFile = null
+      frames.close()
+      ask('koniec')
+    },
+  }
+}
+
+Page({
+  build() {
+    try {
+      view = createView()
+      view.open()
+    } catch (e) {
+      text(70, 120, 340, 240, 24, C.warn, 'BŁĄD: ' + ((e && e.message) || e), { wrap: true })
+    }
+  },
+  onResume() {
+    if (view) view.resume()
+  },
+  onPause() {
+    if (view) view.pause()
+  },
+  onDestroy() {
+    if (view) view.close()
+    view = null
+  },
+})

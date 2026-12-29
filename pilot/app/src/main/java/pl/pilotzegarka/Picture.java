@@ -1,5 +1,6 @@
 package pl.pilotzegarka;
 
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 /**
@@ -16,6 +17,46 @@ final class Picture {
     private final short[] index = new short[CELLS];
     private final int[] palette = new int[256];
     private int colors;
+    private int[] rgb = new int[0], sums = new int[0];
+
+    /**
+     * Zmniejsza wycinek obrazu RGBA, uśredniając piksele, i zapisuje w formacie zegarka.
+     * line: bajtów w wierszu, step: bajtów na piksel.
+     */
+    byte[] encode(ByteBuffer b, int line, int step, int x, int y, int w, int h, int ow, int oh) {
+        if (rgb.length != ow * oh) rgb = new int[ow * oh];
+        if (sums.length != ow * 4) sums = new int[ow * 4];
+        byte[] row = new byte[w * step];
+        for (int oy = 0; oy < oh; oy++) {
+            int y0 = y + oy * h / oh, y1 = Math.max(y0 + 1, y + (oy + 1) * h / oh);
+            Arrays.fill(sums, 0);
+            for (int sy = y0; sy < y1; sy++) {
+                b.position(sy * line + x * step);
+                b.get(row, 0, Math.min(row.length, b.remaining()));
+                for (int ox = 0; ox < ow; ox++) {
+                    int x0 = ox * w / ow, x1 = Math.max(x0 + 1, (ox + 1) * w / ow), t = ox * 4;
+                    for (int sx = x0; sx < x1; sx++) {
+                        int o = sx * step;
+                        sums[t] += row[o] & 255;
+                        sums[t + 1] += row[o + 1] & 255;
+                        sums[t + 2] += row[o + 2] & 255;
+                        sums[t + 3]++;
+                    }
+                }
+            }
+            for (int ox = 0; ox < ow; ox++) {
+                int t = ox * 4, n = sums[t + 3];
+                rgb[oy * ow + ox] = sums[t] / n << 16 | sums[t + 1] / n << 8 | sums[t + 2] / n;
+            }
+        }
+        return encode(rgb, ow, oh);
+    }
+
+    /** Wielkość obrazka o podanej liczbie pikseli. Szerokość dzieli się przez 16, bo tak układa wiersze zegarek. */
+    static int[] size(int pixels, double w, double h) {
+        int ow = Math.max(48, (int) Math.round(Math.sqrt(pixels * w / h) / 16) * 16);
+        return new int[] {ow, Math.max(32, (int) Math.round(ow * h / w))};
+    }
 
     static int stride(int w) {
         return (w + 15) & ~15;

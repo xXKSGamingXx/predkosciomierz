@@ -56,6 +56,8 @@ public final class PilotService extends Service {
                     return remote.answer(q);
                 case "klima":
                     return klima.answer(q);
+                case "aparat":
+                    return CameraService.answer(this, q);
                 default:
                     return players.answer(json);
             }
@@ -93,6 +95,7 @@ public final class PilotService extends Service {
         if (klima != null) klima.close();
         // bez serwera zegarek i tak nic nie zobaczy
         ScreenService.stop(this);
+        CameraService.stop(this);
         super.onDestroy();
     }
 

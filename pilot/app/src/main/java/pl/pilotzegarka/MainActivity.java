@@ -37,10 +37,11 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
-/** Jeden ekran: włącznik, podgląd ekranu, klima, stan apek i bateria. */
+/** Jeden ekran: włącznik, aparat, podgląd ekranu, klima, stan apek i bateria. */
 public final class MainActivity extends Activity {
     private static final long SEEN_MS = 30_000;
     private static final int CAPTURE = 7;
+    private static final int CAMERA = 2;
     private static final int PAIRING = 3;
     private static final boolean TOUCH = BuildConfig.FLAVOR.equals("dotyk");
 
@@ -51,7 +52,7 @@ public final class MainActivity extends Activity {
     private int bg, card;
     int text, soft, accent, line;
     private final KlimaCard klima = new KlimaCard(this);
-    private TextView headline, detail, battery, preview, previewInfo, touch, touchInfo, forget;
+    private TextView headline, detail, battery, aparat, aparatInfo, preview, previewInfo, touch, touchInfo, forget;
     private LinearLayout pairing;
     private String pairingShown = "";
     private Switch power;
@@ -102,6 +103,8 @@ public final class MainActivity extends Activity {
         pairing.setVisibility(View.GONE);
         pairingShown = "";
         page.addView(pairing, space(14));
+        page.addView(heading("Aparat na zegarku"), space(26));
+        page.addView(cameraCard(), space(10));
         page.addView(heading("Ekran telefonu na zegarku"), space(26));
         page.addView(screenCard(), space(10));
         page.addView(heading("Klimatyzacja"), space(26));
@@ -117,7 +120,7 @@ public final class MainActivity extends Activity {
         page.addView(apps, space(10));
         page.addView(heading("Żeby działało przy zgaszonym ekranie"), space(26));
         page.addView(batteryCard(), space(10));
-        page.addView(label("Na zegarku otwórz Ekran, Klimę, Muzę albo AudioPółkę. Zepp musi działać w telefonie, tak jak do powiadomień.", 14, soft, false), space(22));
+        page.addView(label("Na zegarku otwórz Aparat, Ekran, Klimę, Muzę albo AudioPółkę. Zepp musi działać w telefonie, tak jak do powiadomień.", 14, soft, false), space(22));
 
         int y = scroll == null ? 0 : scroll.getScrollY();
         scroll = new ScrollView(this);
@@ -267,12 +270,18 @@ public final class MainActivity extends Activity {
         } else {
             boolean seen = System.currentTimeMillis() - PilotService.asked < SEEN_MS;
             headline.setText(seen ? "Zegarek połączony" : "Włączony");
-            detail.setText(!seen ? "Czeka na zegarek." : ScreenService.me != null ? "Nie blokuj telefonu, włącz tryb kieszeni w menu na zegarku." : "Możesz schować telefon.");
+            detail.setText(!seen ? "Czeka na zegarek." : CameraService.me != null && ScreenService.me == null ? "Możesz zgasić ekran, aparat jest gotowy." : ScreenService.me != null ? "Nie blokuj telefonu, włącz tryb kieszeni w menu na zegarku." : "Możesz schować telefon.");
         }
         boolean free = unlimited();
         battery.setText(free ? "Ustawione" : "Pozwól");
         paint(battery, !free);
         battery.setClickable(!free);
+        boolean ready = CameraService.me != null;
+        aparat.setText(ready ? "Wyłącz aparat" : "Włącz aparat");
+        paint(aparat, !ready);
+        aparatInfo.setText(!ready ? "Włącz przed zgaszeniem telefonu. Android nie pozwala zrobić tego z zegarka."
+                : CameraService.allowed(this, Manifest.permission.RECORD_AUDIO) ? "Gotowy, możesz zgasić ekran. Kamera włącza się tylko wtedy, gdy Aparat na zegarku jest otwarty. Zdjęcia są w folderze DCIM/Pilot."
+                : "Gotowy, ale filmy będą bez dźwięku, bo Pilot nie ma zgody na mikrofon.");
         boolean sees = ScreenService.me != null;
         preview.setText(sees ? "Wyłącz podgląd" : "Włącz podgląd");
         paint(preview, !sees);
@@ -284,10 +293,52 @@ public final class MainActivity extends Activity {
                 : "Pozwól Pilotowi wyświetlać się nad innymi apkami. Bez tego nie działa tryb kieszeni i otwieranie YouTube z zegarka.");
         else touchInfo.setText(touches ? "Możesz dotykać telefonu z zegarka i włączyć tryb kieszeni."
                 : "Wybierz „Pilot: dotyk z zegarka”. Gdy Android to blokuje: informacje o apce Pilot, trzy kropki, zezwól na ustawienia z ograniczeniami.");
-        forget.setVisibility(Remote.paired(this) ? View.VISIBLE : View.GONE);
+        forget.setVisibility(Pair.any(this) ? View.VISIBLE : View.GONE);
         klima.refresh();
         showPairing();
         handler.postDelayed(refresh, 1500);
+    }
+
+    // ---------- aparat ----------
+    private View cameraCard() {
+        LinearLayout box = cardBox();
+        box.setPadding(dp(18), dp(16), dp(18), dp(18));
+        box.addView(label("Zdjęcia i filmy z zegarka", 17, text, true));
+        aparatInfo = label("", 14, soft, false);
+        box.addView(aparatInfo, space(4));
+        aparat = action();
+        aparat.setOnClickListener(v -> {
+            if (CameraService.me != null) CameraService.stop(this);
+            else {
+                java.util.ArrayList<String> ask = new java.util.ArrayList<>();
+                ask.add(Manifest.permission.CAMERA);
+                ask.add(Manifest.permission.RECORD_AUDIO);
+                if (Build.VERSION.SDK_INT <= 28) ask.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+                if (Build.VERSION.SDK_INT >= 33) ask.add(Manifest.permission.POST_NOTIFICATIONS);
+                ask.removeIf(p -> CameraService.allowed(this, p));
+                if (ask.isEmpty()) startCamera();
+                else requestPermissions(ask.toArray(new String[0]), CAMERA);
+            }
+            handler.removeCallbacks(refresh);
+            handler.postDelayed(refresh, 300);
+        });
+        box.addView(aparat, space(14));
+        return box;
+    }
+
+    private void startCamera() {
+        if (!PilotService.wanted(this)) power.setChecked(true);
+        CameraService.start(this);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] names, int[] results) {
+        super.onRequestPermissionsResult(request, names, results);
+        if (request != CAMERA || names.length == 0) return;
+        if (CameraService.ready(this)) startCamera();
+        // po dwóch odmowach Android już nie pyta, zostają ustawienia
+        else if (!shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) && !CameraService.allowed(this, Manifest.permission.CAMERA))
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
     }
 
     // ---------- ekran na zegarku ----------
@@ -323,7 +374,7 @@ public final class MainActivity extends Activity {
         forget.setGravity(Gravity.CENTER);
         forget.setMinHeight(dp(48));
         forget.setOnClickListener(v -> {
-            Remote.forget(this);
+            Pair.forget(this);
             refresh();
         });
         box.addView(forget, space(6));
@@ -338,12 +389,12 @@ public final class MainActivity extends Activity {
     }
 
     /** Zegarek prosi o parowanie: powiadomienie, a w otwartej apce karta z kodem. */
-    static void call(Context c, Remote.Ask a) {
+    static void call(Context c, Pair.Ask a) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("parowanie", "Łączenie z zegarkiem", NotificationManager.IMPORTANCE_HIGH));
         nm.notify(PAIRING, new Notification.Builder(c, "parowanie")
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("Zegarek chce widzieć ekran")
+                .setContentTitle(a.who.title)
                 .setContentText("Kod " + a.code + ". Dotknij, żeby zdecydować.")
                 .setContentIntent(PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
                 .setAutoCancel(true)
@@ -352,7 +403,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showPairing() {
-        Remote.Ask a = Remote.ask;
+        Pair.Ask a = Pair.ask;
         String id = a != null && a.open() ? a.id : "";
         if (id.equals(pairingShown)) return;
         pairingShown = id;
@@ -360,7 +411,7 @@ public final class MainActivity extends Activity {
         pairing.setVisibility(id.isEmpty() ? View.GONE : View.VISIBLE);
         if (id.isEmpty()) return;
         pairing.setPadding(dp(18), dp(16), dp(18), dp(18));
-        pairing.addView(label("Zegarek chce widzieć ekran", 17, text, true));
+        pairing.addView(label(a.who.title, 17, text, true));
         pairing.addView(label("Pozwól tylko wtedy, gdy na zegarku jest ten sam kod.", 14, soft, false), space(4));
         TextView code = label(a.code, 40, text, true);
         code.setLetterSpacing(0.2f);
@@ -372,7 +423,7 @@ public final class MainActivity extends Activity {
             b.setText(yes ? "Pozwól" : "Odrzuć");
             paint(b, yes);
             b.setOnClickListener(v -> {
-                Remote.decide(this, a, yes);
+                Pair.decide(this, a, yes);
                 getSystemService(NotificationManager.class).cancel(PAIRING);
                 refresh();
             });
