@@ -24,7 +24,7 @@ Przy 145 KB/s zmierzonych na zegarku wychodzi około 5 klatek na sekundę. Obraz
 3. Zeskanuj kod i otwórz Ekran na zegarku.
 4. Porównaj kod na zegarku i w Pilocie, potem wybierz Pozwól. Robisz to raz.
 
-![QR](../instalacja/qr-ekran-1.0.1.png)
+![QR](../instalacja/qr-ekran-1.0.2.png)
 
 ## Na zegarku
 

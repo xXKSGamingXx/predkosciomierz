@@ -1,5 +1,7 @@
 import { connectStatus } from '@zos/ble'
 
+export const VERSION = '1.1.2'
+
 // Pytanie do telefonu. Zawsze oddaje obiekt, błąd ma pole e.
 export function ask(method, params = {}, timeout = 10000) {
   if (!connectStatus()) return Promise.resolve({ e: 'telefon' })

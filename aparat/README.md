@@ -13,7 +13,7 @@ Podgląd jest z symulacji na komputerze, zdjęcie i kadr to narysowana scena.
 3. Zeskanuj kod i otwórz Aparat na zegarku.
 4. Porównaj kod na zegarku i w Pilocie, potem wybierz Pozwól. Robisz to raz.
 
-![QR](../instalacja/qr-aparat-1.1.1.png)
+![QR](../instalacja/qr-aparat-1.1.2.png)
 
 Teraz możesz zgasić telefon. Android pozwala włączyć aparat w tle tylko z otwartej apki, więc po restarcie telefonu trzeba powtórzyć krok 2.
 

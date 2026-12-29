@@ -1,5 +1,7 @@
 import { connectStatus } from '@zos/ble'
 
+export const VERSION = '1.0.2'
+
 // Pytanie do telefonu. Zawsze oddaje obiekt, błąd ma pole e.
 export function ask(method, params = {}, timeout = 10000) {
   if (!connectStatus()) return Promise.resolve({ e: 'telefon' })
@@ -23,5 +25,6 @@ export const TEXTS = {
   zgaszony: ['Telefon zgaszony', 'Odblokuj go i zostaw włączony ekran, na przykład w trybie kieszeni.'],
   odmowa: ['Nie połączono', 'Odrzucono w telefonie albo minął czas.'],
   kod: ['Ten sam kod?', 'Otwórz Pilota w telefonie i pozwól, jeśli kod się zgadza.'],
+  zator: ['Obraz nie dochodzi', 'Zamknij Zepp w telefonie i otwórz go jeszcze raz. Próbuję dalej.'],
   blad: ['Coś poszło nie tak', 'Próbuję jeszcze raz.'],
 }

@@ -1,11 +1,12 @@
 import { GESTURE_LEFT, GESTURE_RIGHT, GESTURE_UP, offGesture, onGesture } from '@zos/interaction'
 import { localStorage } from '@zos/storage'
 import { createFrames } from '../lib/frames.js'
-import { TEXTS, ask } from '../lib/phone.js'
+import { createLoop, describe } from '../lib/petla.js'
+import { TEXTS, VERSION, ask } from '../lib/phone.js'
 import { C, box, finger, glass, image, keepAwake, key, picture, remove, setSrc, setText, setVisible, text } from '../lib/watch.js'
 
 const SCREEN = 466
-const PING_MS = 3000
+const SLOW_MS = 5000 // po tylu pokazujemy, który krok łączenia trwa
 const HINT_MS = 2500
 const TAP = 14 // tyle pikseli palec może się przesunąć przy dotknięciu
 const VIEWS = ['Cały ekran', 'Środek', 'Film u góry']
@@ -33,7 +34,10 @@ function createView() {
   let sent = 0
   let gestureTimer
   let labels = null
-  const frames = createFrames(draw)
+  let opened = Date.now()
+  let detail = null
+  const frames = createFrames(draw, () => loop.ses, () => loop.arrived())
+  const loop = createLoop(() => look, answered)
 
   // ---------- obraz ----------
   // Prostokąt wpisany w okrągły ekran, żeby nic ważnego nie wypadło za brzeg.
@@ -90,18 +94,21 @@ function createView() {
   function message() {
     const live = Date.now() - frames.last() < 6000 || (frames.last() && !state.e)
     // kolejne etapy: Zepp, Pilot, obraz
-    const stage = state.e ? 'start' : state.ok ? 'obraz' : 'laczy'
+    const stage = state.ok ? 'Czekam na obraz…' : loop.alive() ? 'Łączę z Pilotem…' : 'Łączę z telefonem…'
     const what = live ? '' : state.e === 'start' || !state.e ? stage : state.e + (state.kod || '')
+    if (detail && what) setText(detail, trail())
     if (what === shown) return
     shown = what
     remove(note)
+    detail = null
     if (!what) return
     closeMenu()
     note.push(box(0, 0, 480, 480, 0, C.bg))
+    note.push((detail = text(80, 376, 320, 50, 17, C.label, trail(), { wrap: true })))
     if (what === stage) {
       note.push(image(180, 122, 120, 'logo.png'))
       note.push(text(80, 262, 320, 48, 34, C.text, 'Ekran'))
-      note.push(text(80, 310, 320, 36, 24, C.label, state.e ? 'Łączę z telefonem…' : state.ok ? 'Czekam na obraz…' : 'Łączę z Pilotem…'))
+      note.push(text(80, 310, 320, 36, 24, C.label, stage))
       return
     }
     const [title, more] = TEXTS[state.e] || TEXTS.blad
@@ -199,7 +206,7 @@ function createView() {
       // najwyżej nie zapamięta
     }
     paintMenu()
-    ping()
+    loop.step()
   }
 
   function closeMenu() {
@@ -207,12 +214,13 @@ function createView() {
   }
 
   // ---------- łączność ----------
-  function ping(nowy) {
-    ask('zyje', { ...look, ...(nowy ? { nowy: 1 } : {}) }).then((r) => {
-      if (closed) return
-      state = r
-      message()
-    })
+  const trail = () => (Date.now() - opened > SLOW_MS || (state.e && state.e !== 'start' && state.e !== 'kod') ? describe(VERSION, state.d) : '')
+
+  function answered(r) {
+    if (closed) return
+    state = r
+    if (r.p) frames.inline(r)
+    message()
   }
 
   return {
@@ -228,25 +236,26 @@ function createView() {
       frames.clean()
       getApp()._options.globalData.onFile = (file) => frames.receive(file)
       onGesture({ callback: swiped })
-      this.resume(true)
+      this.resume()
     },
-    resume(first) {
+    resume() {
       timers.forEach((t) => clearInterval(t))
       let round = 0
       timers = [
         setInterval(() => frames.tick(), 20),
-        setInterval(() => ping(), PING_MS),
+        setInterval(() => loop.step(), 250),
         setInterval(() => {
           message()
           if (hint && hintUntil && Date.now() > hintUntil) showHint('', (hintUntil = 0))
           if (round++ % 2) paintMenu()
         }, 700),
       ]
-      ping(first)
+      loop.start()
     },
     pause() {
       timers.forEach((t) => clearInterval(t))
       timers = []
+      loop.stop()
     },
     close() {
       this.pause()
@@ -255,7 +264,6 @@ function createView() {
       offGesture()
       getApp()._options.globalData.onFile = null
       frames.close()
-      ask('koniec')
     },
   }
 }

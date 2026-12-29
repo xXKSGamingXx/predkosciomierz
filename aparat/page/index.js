@@ -2,14 +2,15 @@ import { GESTURE_LEFT, GESTURE_RIGHT, GESTURE_UP, offGesture, onGesture } from '
 import { localStorage } from '@zos/storage'
 import { createFrames } from '../lib/frames.js'
 import { AUTO, AUTO_NAME, CHANGE, LABEL, PROBLEM, START, clock, guard, place, placePhoto, times, zoomTo } from '../lib/look.js'
-import { TEXTS, ask } from '../lib/phone.js'
+import { createLoop, describe } from '../lib/petla.js'
+import { TEXTS, VERSION, ask } from '../lib/phone.js'
 import { C, alarm, box, boxOf, finger, glass, image, keepAwake, key, picture, pill, remove, setMore, setSrc, setText, setVisible, text, tick } from '../lib/watch.js'
 
-const PING_MS = 2000
 const HINT_MS = 1800
 const REVIEW_MS = 2600
 const PHOTO_MS = 20000
-const NO_VIEW_MS = 12000 // tyle czekamy na pierwszy obraz, zanim powiemy, co nie gra
+const NO_VIEW_MS = 15000 // tyle czekamy na pierwszy obraz, zanim powiemy, co nie gra
+const SLOW_MS = 5000 // po tylu pokazujemy, który krok łączenia trwa
 const TAP = 14 // tyle pikseli palec może się przesunąć przy dotknięciu
 const SCALE = 466 / 480
 const PILL = [150, 20, 180, 38, 23]
@@ -49,6 +50,11 @@ function createView() {
   let note = []
   let noted = ''
   let since = 0 // od kiedy telefon odpowiada, a obrazu nie ma
+  let opened = Date.now()
+  let detail = null
+  let done // ile zdjęć było przy ostatniej odpowiedzi
+  let want = null // zdjęcie, które ma przyjść samo
+  let getting = false
   let menu = []
   let labels = {}
   let tab = 0
@@ -66,7 +72,8 @@ function createView() {
   let failed = false
   let acted = 0
   let gestureTimer
-  const frames = createFrames(draw, arrived)
+  const frames = createFrames(draw, () => loop.ses, () => loop.arrived(), arrived)
+  const loop = createLoop(request, answered)
 
   const setLine = (w, value, color) => {
     const [x, y, width, h, size] = PILL
@@ -235,7 +242,7 @@ function createView() {
     } catch (e) {
       // najwyżej nie zapamięta
     }
-    ping()
+    loop.step()
     // zmiana ustawień w czasie czuwania działa od razu
     if (armed) send(guard(look))
     return true
@@ -273,7 +280,7 @@ function createView() {
     zoom = z
     tick()
     paint()
-    ping()
+    loop.step()
   }
 
   function swap() {
@@ -442,7 +449,6 @@ function createView() {
     waiting = 0
     failed = false
     drawOver('')
-    ping()
     load({ nr: 0 })
   }
 
@@ -452,8 +458,10 @@ function createView() {
     sure = 0
     failed = false
     paintCaption()
-    ask('foto', q, PHOTO_MS).then((r) => {
-      if (closed || mode !== 'gallery' || !r.e) return
+    ask('foto', { ...q, ses: loop.ses, wprost: loop.inline() ? 1 : 0 }, PHOTO_MS).then((r) => {
+      if (closed || mode !== 'gallery') return
+      if (r.p) return frames.inline(r)
+      if (!r.e) return
       waiting = 0
       if (r.e === 'pusto') photo = null
       else failed = true
@@ -523,7 +531,7 @@ function createView() {
     over = []
     caption = null
     photo = null
-    if (back) ping()
+    if (back) loop.step()
   }
 
   // ---------- komunikaty zamiast obrazu ----------
@@ -534,19 +542,22 @@ function createView() {
     since = last || state.e || !state.s || filmFrom ? 0 : since || Date.now()
     const slow = since && Date.now() - since > NO_VIEW_MS ? (state.obraz ? 'zator' : 'ciemno') : ''
     // kolejne etapy: Zepp, Pilot, aparat
-    const stage = state.e ? 'start' : state.s ? 'aparat…' : 'pilot…'
+    const stage = state.s ? 'Otwieram aparat…' : loop.alive() ? 'Łączę z Pilotem…' : 'Łączę z telefonem…'
     const what = ok || mode === 'review' ? '' : state.e && state.e !== 'start' ? state.e + (state.kod || '') : s.blad ? 'blad ' + s.blad : slow || stage
+    if (detail && what) setText(detail, trail())
     if (what === noted) return
     noted = what
     remove(note)
+    detail = null
     if (!what) return
     if (mode === 'menu') closeMenu()
     if (mode === 'gallery') closeOver()
     note.push(box(0, 0, 480, 480, 0, C.bg))
+    note.push((detail = text(80, 376, 320, 50, 17, C.label, trail(), { wrap: true })))
     if (what === stage) {
       note.push(image(180, 122, 120, 'logo.png'))
       note.push(text(80, 262, 320, 48, 34, C.text, 'Aparat'))
-      note.push(text(80, 310, 320, 36, 24, C.label, state.e ? 'Łączę z telefonem…' : state.s ? 'Otwieram aparat…' : 'Łączę z Pilotem…'))
+      note.push(text(80, 310, 320, 36, 24, C.label, stage))
       return
     }
     let [title, more] = TEXTS[state.e || slow] || TEXTS.blad
@@ -559,15 +570,55 @@ function createView() {
     note.push(text(70, 246, 340, 120, 25, C.label, more, { wrap: true }))
   }
 
+  const trail = () => (Date.now() - opened > SLOW_MS || (state.e && state.e !== 'start' && state.e !== 'kod') ? describe(VERSION, state.d) : '')
+
   // ---------- łączność ----------
-  function ping(nowy) {
+  // Co wysłać z następną prośbą. W galerii podgląd jest niepotrzebny.
+  function request() {
+    if (getting) return null
+    if (want) return fetchPhoto()
+    if (mode === 'gallery') return null
     const { siatka, czas, auto, czul, po, start, seria, ...send } = look
-    ask('zyje', { look: { ...send, zoom }, galeria: mode === 'gallery' ? 1 : 0, ...(nowy ? { nowy: 1 } : {}) }).then((r) => {
+    return { look: { ...send, zoom } }
+  }
+
+  function answered(r) {
+    if (closed) return
+    state = r
+    if (r.s) {
+      update(r.s)
+      news(r.s)
+    }
+    if (r.p) frames.inline(r)
+    message()
+  }
+
+  // Świeżo zrobione zdjęcie przychodzi samo, a po otwarciu apki miniatura ostatniego.
+  function news(x) {
+    if (done === undefined) {
+      if (x.foto) want = { q: { id: x.foto, mini: 1 }, tries: 0 }
+    } else if (x.zrobione > done) {
+      if (x.robi && !x.auto) return
+      // w czasie czuwania zmienia się tylko miniatura
+      want = { q: x.auto ? { id: x.foto, mini: 1 } : { id: x.foto, nowe: 1 }, tries: 0 }
+    }
+    done = x.zrobione
+  }
+
+  function fetchPhoto() {
+    const now = want
+    want = null
+    if (mode === 'gallery' && !now.q.nowe) return null
+    getting = true
+    ask('foto', { ...now.q, ses: loop.ses, wprost: loop.inline() ? 1 : 0 }, PHOTO_MS).then((r) => {
+      getting = false
       if (closed) return
-      state = r
-      if (r.s) update(r.s)
-      message()
+      if (r.p) frames.inline(r)
+      // o to zdjęcie nikt nie poprosi drugi raz, więc próbujemy sami
+      else if (r.e && r.e !== 'pusto' && !want && now.tries < 3) want = { ...now, tries: now.tries + 1 }
+      loop.step()
     })
+    return null
   }
 
   return {
@@ -582,28 +633,29 @@ function createView() {
       message()
       frames.clean()
       getApp()._options.globalData.onFile = (file) => {
-        if (file.params && file.params.s) update(file.params.s)
+        if (file.params && file.params.ses === loop.ses && file.params.s) update(file.params.s)
         frames.receive(file)
       }
       onGesture({ callback: swiped })
-      this.resume(true)
+      this.resume()
     },
-    resume(first) {
+    resume() {
       timers.forEach((t) => clearInterval(t))
       timers = [
         setInterval(() => frames.tick(), 20),
-        setInterval(() => ping(), PING_MS),
         setInterval(() => {
+          loop.step()
           message()
           paint()
           if (mode === 'gallery') paintCaption()
         }, 250),
       ]
-      ping(first)
+      loop.start()
     },
     pause() {
       timers.forEach((t) => clearInterval(t))
       timers = []
+      loop.stop()
     },
     close() {
       this.pause()

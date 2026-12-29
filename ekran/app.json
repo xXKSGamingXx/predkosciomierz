@@ -4,7 +4,7 @@
     "appId": 27489,
     "appName": "Ekran",
     "appType": "app",
-    "version": { "code": 2, "name": "1.0.1" },
+    "version": { "code": 3, "name": "1.0.2" },
     "icon": "icon.png",
     "vender": "ekran",
     "description": "Ekran telefonu na zegarku i sterowanie nim"

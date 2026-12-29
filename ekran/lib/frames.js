@@ -1,4 +1,5 @@
 import { readFileSync, readdirSync, rmSync, writeFileSync } from '@zos/fs'
+import { fromBase64 } from './base64.js'
 
 // Odbiór paczek z klatkami i odtwarzanie ich w takich odstępach, w jakich powstały.
 const remove = (path) => {
@@ -9,7 +10,7 @@ const remove = (path) => {
   }
 }
 
-export function createFrames(show) {
+export function createFrames(show, ses, onPack) {
   let queue = [] // { src, due, w, h }
   let old = [] // pokazane, do skasowania
   let count = 0
@@ -18,10 +19,8 @@ export function createFrames(show) {
 
   const forget = (f) => remove(f.file)
 
-  function split(path, p) {
+  function split(data, p) {
     const now = Date.now()
-    const data = readFileSync({ path })
-    remove(path)
     if (!data || !data.byteLength) return
     // pierwsza klatka paczki wchodzi od razu, a gdy poprzednie jeszcze czekają, tuż za nimi
     const last = queue.length ? queue[queue.length - 1].due : 0
@@ -49,9 +48,12 @@ export function createFrames(show) {
         if (done || (s !== 'transferred' && s !== 'error' && s !== 'canceled')) return
         done = true
         const path = 'download/' + String(file.filePath || file.fileName).replace(/^.*\//, '')
-        if (closed || s !== 'transferred' || !p || !p.sz) return remove(path)
+        if (closed || s !== 'transferred' || !p || !p.sz || p.ses !== ses()) return remove(path)
         try {
-          split(path, p)
+          const data = readFileSync({ path })
+          remove(path)
+          onPack()
+          split(data, p)
         } catch (err) {
           // zepsuta paczka, zaraz będzie następna
           remove(path)
@@ -59,6 +61,11 @@ export function createFrames(show) {
       }
       file.on('change', change)
       change()
+    },
+
+    // obrazek, który przyszedł w samej odpowiedzi
+    inline(p) {
+      if (!closed) split(fromBase64(p.p).buffer, p)
     },
 
     // Pokazuje klatkę, na którą przyszła pora. Spóźnione pomija.
