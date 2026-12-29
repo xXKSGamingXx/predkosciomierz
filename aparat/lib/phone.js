@@ -1,6 +1,6 @@
 import { connectStatus } from '@zos/ble'
 
-export const VERSION = '1.1.2'
+export const VERSION = '1.1.3'
 
 // Pytanie do telefonu. Zawsze oddaje obiekt, błąd ma pole e.
 export function ask(method, params = {}, timeout = 10000) {

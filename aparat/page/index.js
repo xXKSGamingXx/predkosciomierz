@@ -10,6 +10,7 @@ const HINT_MS = 1800
 const REVIEW_MS = 2600
 const PHOTO_MS = 20000
 const NO_VIEW_MS = 15000 // tyle czekamy na pierwszy obraz, zanim powiemy, co nie gra
+const GIVE_UP_MS = 10000 // tyle czekamy na film albo przedni aparat, potem wracamy do zdjęć
 const SLOW_MS = 5000 // po tylu pokazujemy, który krok łączenia trwa
 const TAP = 14 // tyle pikseli palec może się przesunąć przy dotknięciu
 const SCALE = 466 / 480
@@ -49,6 +50,7 @@ function createView() {
 
   let note = []
   let noted = ''
+  let brokenAt = 0 // od kiedy aparat się nie otwiera
   let since = 0 // od kiedy telefon odpowiada, a obrazu nie ma
   let opened = Date.now()
   let detail = null
@@ -238,7 +240,7 @@ function createView() {
     if (big) zoom = 1
     lookAt = Date.now()
     try {
-      localStorage.setItem('aparat', JSON.stringify({ ...look, auto: 0, film: look.auto ? 0 : look.film }))
+      localStorage.setItem('aparat', JSON.stringify(look))
     } catch (e) {
       // najwyżej nie zapamięta
     }
@@ -588,9 +590,22 @@ function createView() {
     if (r.s) {
       update(r.s)
       news(r.s)
+      retreat(r.s)
     }
     if (r.p) frames.inline(r)
     message()
+  }
+
+  // Telefon nie otwiera kamery w tym trybie. Komunikat zasłania menu, więc sami wracamy do zdjęć.
+  function retreat(x) {
+    if (x.blad !== 'aparat' || filmFrom || armed || !(look.film || look.przod)) return (brokenAt = 0)
+    brokenAt = brokenAt || Date.now()
+    if (Date.now() - brokenAt < GIVE_UP_MS) return
+    brokenAt = 0
+    say(look.film ? 'Film tu nie działa, są zdjęcia' : 'Przedni aparat nie działa', 6000)
+    look = { ...look, film: 0, przod: 0, auto: 0 }
+    zoom = 1
+    lookAt = Date.now()
   }
 
   // Świeżo zrobione zdjęcie przychodzi samo, a po otwarciu apki miniatura ostatniego.
@@ -624,7 +639,8 @@ function createView() {
   return {
     open() {
       try {
-        look = { ...look, ...JSON.parse(localStorage.getItem('aparat', '{}')) }
+        // zawsze zaczynamy od zdjęć tylnym aparatem, bo to działa na każdym telefonie
+        look = { ...look, ...JSON.parse(localStorage.getItem('aparat', '{}')), film: 0, przod: 0, auto: 0 }
       } catch (e) {
         // zostają ustawienia domyślne
       }

@@ -4,7 +4,7 @@
     "appId": 27496,
     "appName": "Aparat",
     "appType": "app",
-    "version": { "code": 4, "name": "1.1.2" },
+    "version": { "code": 5, "name": "1.1.3" },
     "icon": "icon.png",
     "vender": "aparat",
     "description": "Zdjęcia i filmy telefonem, z podglądem na zegarku"
