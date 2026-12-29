@@ -76,7 +76,10 @@ final class Camera implements LifecycleOwner {
     }
 
     private static final long GONE_MS = 8000, STUCK_MS = 15_000, DARK_MS = 6000;
-    /** Zestawy ustawień. FULL: wszystko naraz, SPLIT: sam podgląd, a pełne zdjęcie osobno, SMALL: oba naraz, ale mniejsze. */
+    /**
+     * Zestawy ustawień. FULL: wszystko naraz, SPLIT: sam podgląd, a pełne zdjęcie osobno, SMALL: oba naraz, ale mniejsze.
+     * Film w SPLIT i SMALL składa Film z klatek podglądu: 720p albo 480p.
+     */
     private static final int FULL = 0, SPLIT = 1, SMALL = 2, LEVELS = 3;
     private static final int DARK = -1;
     private static final long KEEP_MS = 24 * 3600_000L;
@@ -108,6 +111,8 @@ final class Camera implements LifecycleOwner {
     private ImageCapture photo;
     private VideoCapture<Recorder> video;
     private Recording recording;
+    /** film składany z klatek podglądu */
+    private volatile Film own;
     private Look look = new Look();
     private boolean opening, taking, closed;
     /** telefon ma tylko jeden aparat, z tyłu albo z przodu */
@@ -179,8 +184,8 @@ final class Camera implements LifecycleOwner {
                         auto.stop();
                         return new JSONObject().put("ok", 1).put("s", state());
                     }
-                    if (camera == null || (q.optInt("co") == Auto.FILM ? video == null : photo == null)) return no("czeka");
-                    if (auto.mode == 0 && (recording != null || taking || shotAt > 0)) return no("robi");
+                    if (camera == null || (q.optInt("co") == Auto.FILM ? !filmReady() : photo == null)) return no("czeka");
+                    if (auto.mode == 0 && (rolling() || taking || shotAt > 0)) return no("robi");
                     String e = auto.start(q);
                     return e.isEmpty() ? new JSONObject().put("ok", 1).put("s", state()) : no(e);
                 });
@@ -236,7 +241,7 @@ final class Camera implements LifecycleOwner {
     private JSONObject state() throws JSONException {
         long now = SystemClock.elapsedRealtime();
         JSONObject s = new JSONObject().put("film", look.film ? 1 : 0).put("przod", look.front ? 1 : 0).put("foto", last).put("zrobione", done).put("t", now);
-        if (recording != null) s.put("nagr", filmFrom == 0 ? 0 : now - filmFrom);
+        if (rolling()) s.put("nagr", Math.max(0, filming()));
         if (shotAt > 0) s.put("licz", Math.max(0, shotAt - now));
         if (taking) s.put("robi", 1);
         if (single) s.put("jeden", 1);
@@ -254,7 +259,7 @@ final class Camera implements LifecycleOwner {
     private void want(Look l) {
         boolean open = camera != null;
         // w trakcie filmu i zdjęcia nie przełączamy kamery
-        if (recording != null || taking || shotAt > 0 || auto.mode != 0) {
+        if (rolling() || taking || shotAt > 0 || auto.mode != 0) {
             l.film = look.film;
             l.front = look.front;
         }
@@ -282,7 +287,7 @@ final class Camera implements LifecycleOwner {
                     broken(0, e);
                     return;
                 }
-                if (!closed && seen > 0) open();
+                if (!closed && wanted()) open();
             }, main::post);
             return;
         }
@@ -314,12 +319,13 @@ final class Camera implements LifecycleOwner {
         single = back != provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA);
         if (single) look.front = !back;
         boolean front = look.front;
-        int ratio = look.film ? AspectRatio.RATIO_16_9 : AspectRatio.RATIO_4_3;
+        int ratio = look.film && level != SMALL ? AspectRatio.RATIO_16_9 : AspectRatio.RATIO_4_3;
+        Size size = !look.film || level == SMALL ? new Size(640, 480) : level == SPLIT ? new Size(1280, 720) : new Size(640, 360);
         AspectRatioStrategy shape = new AspectRatioStrategy(ratio, AspectRatioStrategy.FALLBACK_RULE_AUTO);
         preview = new ImageAnalysis.Builder()
                 .setResolutionSelector(new ResolutionSelector.Builder()
                         .setAspectRatioStrategy(shape)
-                        .setResolutionStrategy(new ResolutionStrategy(look.film ? new Size(640, 360) : new Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+                        .setResolutionStrategy(new ResolutionStrategy(size, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
                         .build())
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                 .setOutputImageRotationEnabled(true)
@@ -327,18 +333,18 @@ final class Camera implements LifecycleOwner {
                 .build();
         ImageAnalysis mine = preview;
         preview.setAnalyzer(worker, i -> frame(i, mine));
-        UseCase work;
+        UseCase work = null;
         photo = null;
         video = null;
-        if (look.film) {
+        if (look.film && level == FULL) {
             Recorder r = new Recorder.Builder()
-                    .setQualitySelector(QualitySelector.fromOrderedList(level == FULL ? Arrays.asList(Quality.FHD, Quality.HD, Quality.SD) : level == SPLIT ? Arrays.asList(Quality.HD, Quality.SD) : List.of(Quality.SD),
+                    .setQualitySelector(QualitySelector.fromOrderedList(Arrays.asList(Quality.FHD, Quality.HD, Quality.SD),
                             FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)))
                     .build();
             video = VideoCapture.withOutput(r);
             video.setTargetRotation(rotation);
             work = video;
-        } else {
+        } else if (!look.film) {
             photo = new ImageCapture.Builder()
                     .setCaptureMode(level != SMALL ? ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY : ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .setResolutionSelector(new ResolutionSelector.Builder().setAspectRatioStrategy(shape)
@@ -349,7 +355,7 @@ final class Camera implements LifecycleOwner {
                     .build();
             work = photo;
         }
-        List<UseCase> uses = alone ? List.of(work) : level == SPLIT && !look.film ? List.of(preview) : List.of(preview, work);
+        List<UseCase> uses = alone ? List.of(work) : level == SPLIT || work == null ? List.of(preview) : List.of(preview, work);
         if (camera != null) camera.getCameraInfo().getCameraState().removeObservers(this);
         camera = provider.bindToLifecycle(this, front ? CameraSelector.DEFAULT_FRONT_CAMERA : CameraSelector.DEFAULT_BACK_CAMERA, uses.toArray(new UseCase[0]));
         camera.getCameraInfo().getCameraState().observe(this, s -> {
@@ -364,8 +370,21 @@ final class Camera implements LifecycleOwner {
     }
 
     private final Runnable again = () -> {
-        if (seen > 0) open();
+        if (wanted()) open();
     };
+
+    /** Czuwanie trwa dalej, gdy zegarek odszedł. */
+    private boolean wanted() {
+        return seen > 0 || auto.mode != 0;
+    }
+
+    private boolean rolling() {
+        return recording != null || own != null;
+    }
+
+    private boolean filmReady() {
+        return look.film && works;
+    }
 
     private String key() {
         return (look.front ? "przod" : "tyl") + (look.film ? "_film" : "_foto");
@@ -380,7 +399,11 @@ final class Camera implements LifecycleOwner {
         why = what.length() > 90 ? what.substring(0, 90) : what;
         fail("aparat", e);
         // blokada nie zależy od ustawień
-        if (!blocked) level = (level + 1) % LEVELS;
+        if (!blocked) {
+            level = (level + 1) % LEVELS;
+            // zegarek może wrócić do zdjęć, zanim znajdziemy działający film: następnym razem idziemy dalej
+            if (look.film) keep();
+        }
         main.removeCallbacks(again);
         waits = true;
         main.postDelayed(again, blocked ? 4000 : level == FULL ? 3000 : 400);
@@ -391,7 +414,11 @@ final class Camera implements LifecycleOwner {
         if (camera == null || alone) return;
         if (problem.equals("aparat") || problem.equals("zajety")) problem = "";
         why = "";
-        if (saved(key()) != level) levels.edit().putInt(key(), level).putLong(key() + "_od", System.currentTimeMillis()).apply();
+        if (saved(key()) != level) keep();
+    }
+
+    private void keep() {
+        levels.edit().putInt(key(), level).putLong(key() + "_od", System.currentTimeMillis()).apply();
     }
 
     /** Zestaw, który ostatnio zadziałał. Po dobie próbujemy znowu najlepszego, bo kłopot mógł być chwilowy. */
@@ -432,7 +459,7 @@ final class Camera implements LifecycleOwner {
         boolean flash = camera.getCameraInfo().hasFlashUnit();
         if (photo != null) photo.setFlashMode(!flash || look.flash == 2 ? ImageCapture.FLASH_MODE_OFF : look.flash == 1 ? ImageCapture.FLASH_MODE_ON : ImageCapture.FLASH_MODE_AUTO);
         // w filmie lampa świeci cały czas albo wcale
-        if (flash && video != null) camera.getCameraControl().enableTorch(look.flash == 1);
+        if (flash && look.film) camera.getCameraControl().enableTorch(look.flash == 1);
     }
 
     /** Co sekundę: zamyka kamerę, gdy zegarek zniknął, i pilnuje, żeby telefon nie zasnął. */
@@ -441,7 +468,7 @@ final class Camera implements LifecycleOwner {
     private void guard() {
         main.removeCallbacks(guard);
         if (camera == null) return;
-        if (recording == null && !taking && shotAt == 0 && auto.mode == 0 && SystemClock.elapsedRealtime() - seen > GONE_MS) {
+        if (!rolling() && !taking && shotAt == 0 && auto.mode == 0 && SystemClock.elapsedRealtime() - seen > GONE_MS) {
             shut();
             return;
         }
@@ -449,12 +476,12 @@ final class Camera implements LifecycleOwner {
         main.postDelayed(guard, 1000);
         // inna apka mogła zabrać aparat albo obraz stanął: otwieramy od nowa
         long now = SystemClock.elapsedRealtime();
-        if (!works && !alone && recording == null && !taking && shotAt == 0 && !problem.equals("zajety") && now - bindAt > DARK_MS) {
+        if (!works && !alone && !rolling() && !taking && shotAt == 0 && !problem.equals("zajety") && now - bindAt > DARK_MS) {
             if (!waits) broken(DARK, null);
         } else if (now - frameAt > STUCK_MS) {
             frameAt = now;
-            if (recording != null) {
-                if (auto.mode != 0) recording.stop();
+            if (rolling()) {
+                if (auto.mode != 0 || own != null) endFilm();
             } else if (!taking && shotAt == 0) open();
         }
     }
@@ -482,7 +509,7 @@ final class Camera implements LifecycleOwner {
         auto.stop();
         main.removeCallbacksAndMessages(null);
         shotAt = 0;
-        if (recording != null) recording.stop();
+        endFilm();
         shut();
         life.setCurrentState(Lifecycle.State.DESTROYED);
         feed.close();
@@ -494,7 +521,7 @@ final class Camera implements LifecycleOwner {
 
     /** Zdjęcie ma być prosto niezależnie od tego, jak stoi telefon. Film trzyma ustawienie z początku. */
     private void turned(int degrees) {
-        if (degrees == OrientationEventListener.ORIENTATION_UNKNOWN || recording != null) return;
+        if (degrees == OrientationEventListener.ORIENTATION_UNKNOWN || rolling()) return;
         int near = (degrees + 45) / 90 % 4 * 90;
         // dopiero wyraźny obrót, żeby obraz nie skakał na granicy
         int away = Math.abs(degrees - near);
@@ -524,6 +551,8 @@ final class Camera implements LifecycleOwner {
                 ImageProxy.PlaneProxy p = i.getPlanes()[0];
                 if (auto.motion.frame(p.getBuffer(), p.getRowStride(), p.getPixelStride(), i.getWidth(), i.getHeight(), auto.sense)) auto.saw(now);
             }
+            Film film = own;
+            if (film != null) film.frame(i);
             if (now < nextFrame || !feed.busy()) return;
             nextFrame = now + Math.round(1000 / feed.fps());
             int w = i.getWidth(), h = i.getHeight();
@@ -670,12 +699,22 @@ final class Camera implements LifecycleOwner {
             endFilm();
             return new JSONObject().put("ok", 1).put("s", state());
         }
-        if (recording != null) return new JSONObject().put("ok", 1).put("s", state());
-        if (camera == null || video == null) return no("czeka");
+        if (rolling()) return new JSONObject().put("ok", 1).put("s", state());
+        if (camera == null || !filmReady()) return no("czeka");
         problem = "";
+        boolean mic = CameraService.allowed(context, Manifest.permission.RECORD_AUDIO);
+        if (video == null) {
+            sound.play(MediaActionSound.START_VIDEO_RECORDING);
+            own = new Film(context, mic, worker, (u, bad, e) -> main.post(() -> {
+                own = null;
+                filmed(u, bad, e);
+            }));
+            watcher.changed(true, true);
+            return new JSONObject().put("ok", 1).put("s", state());
+        }
         PendingRecording p = video.getOutput().prepareRecording(context,
                 new MediaStoreOutputOptions.Builder(context.getContentResolver(), MediaStore.Video.Media.EXTERNAL_CONTENT_URI).setContentValues(Photos.values(true)).build());
-        if (CameraService.allowed(context, Manifest.permission.RECORD_AUDIO)) p = p.withAudioEnabled();
+        if (mic) p = p.withAudioEnabled();
         sound.play(MediaActionSound.START_VIDEO_RECORDING);
         filmFrom = 0;
         recording = p.start(main::post, this::filmed);
@@ -685,6 +724,7 @@ final class Camera implements LifecycleOwner {
 
     void endFilm() {
         if (recording != null) recording.stop();
+        if (own != null) own.stop();
     }
 
     private void filmed(VideoRecordEvent e) {
@@ -692,37 +732,57 @@ final class Camera implements LifecycleOwner {
         written = e.getRecordingStats().getRecordedDurationNanos() / 1_000_000;
         if (!(e instanceof VideoRecordEvent.Finalize)) return;
         VideoRecordEvent.Finalize f = (VideoRecordEvent.Finalize) e;
+        boolean longer = filmFrom > 0 && SystemClock.elapsedRealtime() - filmFrom > 10_000;
         recording = null;
         filmFrom = 0;
         written = 0;
-        sound.play(MediaActionSound.STOP_VIDEO_RECORDING);
         Uri u = f.getOutputResults().getOutputUri();
-        int why = f.getError();
-        if (why == VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA) {
+        int code = f.getError();
+        if (code == VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA) {
             // film krótszy niż jedna klatka albo koder w telefonie padł
             photos.drop(u);
-            fail(f.getCause() == null ? "krotki" : "film", f.getCause());
-        } else {
-            if (why != VideoRecordEvent.Finalize.ERROR_NONE) fail(why == VideoRecordEvent.Finalize.ERROR_INSUFFICIENT_STORAGE ? "miejsce" : "film", f.getCause());
-            last = Uri.EMPTY.equals(u) ? photos.newest() : Photos.id(true, u);
+            u = Uri.EMPTY;
+        } else if (Uri.EMPTY.equals(u)) u = null;
+        boolean broke = code == VideoRecordEvent.Finalize.ERROR_ENCODING_FAILED || code == VideoRecordEvent.Finalize.ERROR_RECORDER_ERROR
+                || code == VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA && (f.getCause() != null || longer);
+        filmed(u, code == VideoRecordEvent.Finalize.ERROR_NONE ? "" : code == VideoRecordEvent.Finalize.ERROR_INSUFFICIENT_STORAGE ? "miejsce"
+                : code == VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA && !broke ? "krotki" : "film", f.getCause());
+        if (broke && level == FULL && look.film && !closed && camera != null) {
+            // obraz był, a zapis nie: następny film złożymy sami
+            level = SPLIT;
+            keep();
+            open();
+        }
+    }
+
+    /** u: puste, gdy nic nie zostało, null, gdy film jest, ale telefon nie podał adresu. */
+    private void filmed(Uri u, String bad, Throwable cause) {
+        sound.play(MediaActionSound.STOP_VIDEO_RECORDING);
+        if (!bad.isEmpty()) fail(bad, cause);
+        if (!Uri.EMPTY.equals(u)) {
+            last = u == null ? photos.newest() : Photos.id(true, u);
             done++;
         }
         if (!closed) watcher.changed(camera != null, false);
-        auto.filmed(why != VideoRecordEvent.Finalize.ERROR_NONE);
+        auto.filmed(!bad.isEmpty());
     }
 
     // ---------- dla czuwania ----------
     /** Czas trwającego filmu albo -1. */
     long filming() {
-        return recording == null ? -1 : filmFrom == 0 ? 0 : SystemClock.elapsedRealtime() - filmFrom;
+        if (!rolling()) return -1;
+        Film film = own;
+        long from = film == null ? filmFrom : film.from();
+        return from == 0 ? 0 : SystemClock.elapsedRealtime() - from;
     }
 
     long written() {
-        return written;
+        Film film = own;
+        return film == null ? written : film.written();
     }
 
     boolean free() {
-        return camera != null && !taking && shotAt == 0 && recording == null;
+        return camera != null && !taking && shotAt == 0 && !rolling();
     }
 
     void begin(boolean film, int seconds, int series) {
@@ -744,7 +804,7 @@ final class Camera implements LifecycleOwner {
 
     void autoChanged() {
         if (auto.mode == 0) left = 0;
-        if (!closed) watcher.changed(camera != null, recording != null);
+        if (!closed) watcher.changed(camera != null, rolling());
     }
 
     void signal() {
