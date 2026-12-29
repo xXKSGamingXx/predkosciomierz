@@ -281,6 +281,7 @@ public final class MainActivity extends Activity {
         aparat.setText(ready ? "Wyłącz aparat" : "Włącz aparat");
         paint(aparat, !ready);
         aparatInfo.setText(!ready ? "Włącz przed zgaszeniem telefonu. Android nie pozwala zrobić tego z zegarka."
+                : !CameraService.trouble().isEmpty() ? "Aparat się nie otwiera, próbuję dalej: " + CameraService.trouble() + ". " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + "."
                 : CameraService.guards() ? "Czuwa: sam zrobi zdjęcie albo film. Zakończysz to na zegarku albo w powiadomieniu."
                 : CameraService.allowed(this, Manifest.permission.RECORD_AUDIO) ? "Gotowy, możesz zgasić ekran. Kamera włącza się tylko wtedy, gdy Aparat na zegarku jest otwarty albo czuwa. Zdjęcia są w folderze DCIM/Pilot."
                 : "Gotowy, ale filmy będą bez dźwięku, bo Pilot nie ma zgody na mikrofon.");

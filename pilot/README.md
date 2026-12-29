@@ -1,6 +1,6 @@
 # Pilot
 
-Apka na Androida 8 i nowszy, przez którą zegarek steruje Muzą i AudioPółką, [klimatyzacją](../klima) i [aparatem](../aparat) oraz pokazuje [ekran telefonu](../ekran). Pobierz: [pilot-1.4.1.apk](../instalacja/pilot-1.4.1.apk)
+Apka na Androida 8 i nowszy, przez którą zegarek steruje Muzą i AudioPółką, [klimatyzacją](../klima) i [aparatem](../aparat) oraz pokazuje [ekran telefonu](../ekran). Pobierz: [pilot-1.4.2.apk](../instalacja/pilot-1.4.2.apk)
 
 - Z odtwarzaczami łączy się przez [Media3](https://developer.android.com/media/media3) (Apache 2.0), tak jak Android Auto.
 - Na pytania z Zepp odpowiada pod `127.0.0.1:38222`, czyli tylko w obrębie telefonu. Strony otwarte w przeglądarce nie mogą go użyć, inne apki na telefonie mogą sterować odtwarzaniem.

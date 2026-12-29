@@ -4,6 +4,7 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.media.AudioManager;
 import android.media.MediaActionSound;
 import android.media.ToneGenerator;
@@ -49,6 +50,7 @@ import androidx.lifecycle.LifecycleOwner;
 import androidx.lifecycle.LifecycleRegistry;
 import com.google.common.util.concurrent.ListenableFuture;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -73,7 +75,11 @@ final class Camera implements LifecycleOwner {
         void ended(String why);
     }
 
-    private static final long GONE_MS = 8000, STUCK_MS = 15_000;
+    private static final long GONE_MS = 8000, STUCK_MS = 15_000, DARK_MS = 6000;
+    /** Zestawy ustawień. FULL: wszystko naraz, SPLIT: sam podgląd, a pełne zdjęcie osobno, SMALL: oba naraz, ale mniejsze. */
+    private static final int FULL = 0, SPLIT = 1, SMALL = 2, LEVELS = 3;
+    private static final int DARK = -1;
+    private static final long KEEP_MS = 24 * 3600_000L;
     private static final int[] PIXELS = {14_000, 22_000, 36_000};
 
     /** Ustawienia od zegarka. */
@@ -89,6 +95,7 @@ final class Camera implements LifecycleOwner {
     private final LifecycleRegistry life = new LifecycleRegistry(this);
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Feed feed = new Feed(350);
+    private final SharedPreferences levels;
     private final Picture picture = new Picture();
     private final Photos photos;
     private final MediaActionSound sound = new MediaActionSound();
@@ -97,7 +104,7 @@ final class Camera implements LifecycleOwner {
 
     private ProcessCameraProvider provider;
     private androidx.camera.core.Camera camera;
-    private ImageAnalysis preview;
+    private volatile ImageAnalysis preview;
     private ImageCapture photo;
     private VideoCapture<Recorder> video;
     private Recording recording;
@@ -112,6 +119,16 @@ final class Camera implements LifecycleOwner {
     private int left;
     private long nextLook;
     private volatile long frameAt;
+    /** który zestaw ustawień jest w użyciu i czy dał już obraz */
+    private int level;
+    private volatile boolean works;
+    /** zdjęcie robi się osobno, bo telefon nie umie naraz z podglądem */
+    private boolean alone;
+    /** co powiedział telefon, gdy aparat się nie otworzył */
+    private volatile String why = "";
+    private long bindAt;
+    private String levelFor = "";
+    private boolean waits;
     /** ile filmu jest już naprawdę zapisane */
     private long written;
     // czytane też z wątków odpowiedzi
@@ -120,6 +137,9 @@ final class Camera implements LifecycleOwner {
 
     Camera(Context c, Watcher w) {
         context = c;
+        // nowa wersja Pilota sprawdza od najlepszego zestawu
+        levels = c.getSharedPreferences("aparat", Context.MODE_PRIVATE);
+        if (levels.getInt("wersja", 0) != BuildConfig.VERSION_CODE) levels.edit().clear().putInt("wersja", BuildConfig.VERSION_CODE).apply();
         watcher = w;
         photos = new Photos(c);
         last = photos.newest();
@@ -208,6 +228,8 @@ final class Camera implements LifecycleOwner {
             return null;
         });
         JSONObject r = feed.take(new JSONObject());
+        // zegarek pokazuje to małym napisem pod komunikatem
+        if (!problem.isEmpty() && !why.isEmpty()) r.put("co", why);
         return r.put("s", onMain(this::state));
     }
 
@@ -247,6 +269,8 @@ final class Camera implements LifecycleOwner {
 
     private void open() {
         if (closed || opening) return;
+        main.removeCallbacks(again);
+        waits = false;
         if (provider == null) {
             opening = true;
             ListenableFuture<ProcessCameraProvider> f = ProcessCameraProvider.getInstance(context);
@@ -255,7 +279,7 @@ final class Camera implements LifecycleOwner {
                 try {
                     provider = f.get();
                 } catch (Exception e) {
-                    fail("aparat", e);
+                    broken(0, e);
                     return;
                 }
                 if (!closed && seen > 0) open();
@@ -263,11 +287,14 @@ final class Camera implements LifecycleOwner {
             return;
         }
         boolean first = camera == null;
+        if (!levelFor.equals(key())) level = saved(levelFor = key());
         try {
             bind();
-        } catch (IllegalArgumentException | IllegalStateException | CameraInfoUnavailableException e) {
+        } catch (IllegalArgumentException | IllegalStateException | UnsupportedOperationException | CameraInfoUnavailableException e) {
+            if (camera != null) camera.getCameraInfo().getCameraState().removeObservers(this);
+            provider.unbindAll();
             camera = null;
-            fail("aparat", e);
+            broken(0, e);
             return;
         }
         if (first) {
@@ -281,8 +308,8 @@ final class Camera implements LifecycleOwner {
 
     private void bind() throws CameraInfoUnavailableException {
         provider.unbindAll();
-        problem = "";
-        frameAt = SystemClock.elapsedRealtime();
+        frameAt = bindAt = SystemClock.elapsedRealtime();
+        works = false;
         boolean back = provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA);
         single = back != provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA);
         if (single) look.front = !back;
@@ -298,35 +325,84 @@ final class Camera implements LifecycleOwner {
                 .setOutputImageRotationEnabled(true)
                 .setTargetRotation(rotation)
                 .build();
-        preview.setAnalyzer(worker, this::frame);
+        ImageAnalysis mine = preview;
+        preview.setAnalyzer(worker, i -> frame(i, mine));
         UseCase work;
         photo = null;
         video = null;
         if (look.film) {
             Recorder r = new Recorder.Builder()
-                    .setQualitySelector(QualitySelector.fromOrderedList(Arrays.asList(Quality.FHD, Quality.HD, Quality.SD), FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)))
+                    .setQualitySelector(QualitySelector.fromOrderedList(level == FULL ? Arrays.asList(Quality.FHD, Quality.HD, Quality.SD) : level == SPLIT ? Arrays.asList(Quality.HD, Quality.SD) : List.of(Quality.SD),
+                            FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)))
                     .build();
             video = VideoCapture.withOutput(r);
             video.setTargetRotation(rotation);
             work = video;
         } else {
             photo = new ImageCapture.Builder()
-                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-                    .setResolutionSelector(new ResolutionSelector.Builder().setAspectRatioStrategy(shape).setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY).build())
+                    .setCaptureMode(level != SMALL ? ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY : ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .setResolutionSelector(new ResolutionSelector.Builder().setAspectRatioStrategy(shape)
+                            .setResolutionStrategy(level != SMALL ? ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY
+                                    : new ResolutionStrategy(new Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
+                            .build())
                     .setTargetRotation(rotation)
                     .build();
             work = photo;
         }
+        List<UseCase> uses = alone ? List.of(work) : level == SPLIT && !look.film ? List.of(preview) : List.of(preview, work);
         if (camera != null) camera.getCameraInfo().getCameraState().removeObservers(this);
-        camera = provider.bindToLifecycle(this, front ? CameraSelector.DEFAULT_FRONT_CAMERA : CameraSelector.DEFAULT_BACK_CAMERA, preview, work);
+        camera = provider.bindToLifecycle(this, front ? CameraSelector.DEFAULT_FRONT_CAMERA : CameraSelector.DEFAULT_BACK_CAMERA, uses.toArray(new UseCase[0]));
         camera.getCameraInfo().getCameraState().observe(this, s -> {
             CameraState.StateError e = s.getError();
             if (e == null) {
-                if (s.getType() == CameraState.Type.OPEN) problem = "";
+                // przy zapasowym zestawie dopiero obraz znaczy, że działa
+                if (s.getType() == CameraState.Type.OPEN && (problem.equals("zajety") || works)) problem = "";
             } else if (e.getCode() == CameraState.ERROR_CAMERA_IN_USE || e.getCode() == CameraState.ERROR_MAX_CAMERAS_IN_USE) fail("zajety", e.getCause());
-            else if (e.getType() == CameraState.ErrorType.CRITICAL) fail("aparat", e.getCause());
+            else if (e.getType() == CameraState.ErrorType.CRITICAL) broken(e.getCode(), e.getCause());
         });
         apply(true);
+    }
+
+    private final Runnable again = () -> {
+        if (seen > 0) open();
+    };
+
+    private String key() {
+        return (look.front ? "przod" : "tyl") + (look.film ? "_film" : "_foto");
+    }
+
+    /** Aparat się nie otworzył albo nie daje obrazu: próbuje prostszego zestawu ustawień. */
+    private void broken(int code, Throwable e) {
+        if (closed) return;
+        boolean blocked = code == CameraState.ERROR_CAMERA_DISABLED || code == CameraState.ERROR_DO_NOT_DISTURB_MODE_ENABLED;
+        String more = e == null || e.getMessage() == null ? "" : ": " + e.getMessage().replaceAll("\\s+", " ");
+        String what = blocked ? "Android blokuje aparat (" + code + ")" : "kamera " + (code == DARK ? "bez obrazu" : "błąd " + code) + ", zestaw " + (level + 1) + more;
+        why = what.length() > 90 ? what.substring(0, 90) : what;
+        fail("aparat", e);
+        // blokada nie zależy od ustawień
+        if (!blocked) level = (level + 1) % LEVELS;
+        main.removeCallbacks(again);
+        waits = true;
+        main.postDelayed(again, blocked ? 4000 : level == FULL ? 3000 : 400);
+    }
+
+    /** Pierwszy obraz: ten zestaw działa, więc następnym razem zaczynamy od niego. */
+    private void lit() {
+        if (camera == null || alone) return;
+        if (problem.equals("aparat") || problem.equals("zajety")) problem = "";
+        why = "";
+        if (saved(key()) != level) levels.edit().putInt(key(), level).putLong(key() + "_od", System.currentTimeMillis()).apply();
+    }
+
+    /** Zestaw, który ostatnio zadziałał. Po dobie próbujemy znowu najlepszego, bo kłopot mógł być chwilowy. */
+    private int saved(String key) {
+        long age = System.currentTimeMillis() - levels.getLong(key + "_od", 0);
+        return age >= 0 && age < KEEP_MS ? levels.getInt(key, FULL) : FULL;
+    }
+
+    /** Dla ekranu Pilota: co jest nie tak z aparatem albo pusto. */
+    String trouble() {
+        return problem.equals("aparat") ? why.isEmpty() ? "nieznany błąd" : why : problem.equals("zajety") ? "aparatu używa inna apka" : "";
     }
 
     void fail(String what, Throwable e) {
@@ -373,7 +449,9 @@ final class Camera implements LifecycleOwner {
         main.postDelayed(guard, 1000);
         // inna apka mogła zabrać aparat albo obraz stanął: otwieramy od nowa
         long now = SystemClock.elapsedRealtime();
-        if (now - frameAt > STUCK_MS) {
+        if (!works && !alone && recording == null && !taking && shotAt == 0 && !problem.equals("zajety") && now - bindAt > DARK_MS) {
+            if (!waits) broken(DARK, null);
+        } else if (now - frameAt > STUCK_MS) {
             frameAt = now;
             if (recording != null) {
                 if (auto.mode != 0) recording.stop();
@@ -385,6 +463,11 @@ final class Camera implements LifecycleOwner {
         turn.disable();
         if (camera != null) camera.getCameraInfo().getCameraState().removeObservers(this);
         if (provider != null) provider.unbindAll();
+        main.removeCallbacks(again);
+        waits = false;
+        levelFor = "";
+        alone = false;
+        why = "";
         camera = null;
         preview = null;
         photo = null;
@@ -426,10 +509,16 @@ final class Camera implements LifecycleOwner {
     }
 
     // ---------- podgląd, wątek worker ----------
-    private void frame(ImageProxy i) {
+    private void frame(ImageProxy i, ImageAnalysis from) {
         try (i) {
+            // spóźniona klatka sprzed zmiany ustawień
+            if (from != preview) return;
             long now = SystemClock.elapsedRealtime();
             frameAt = now;
+            if (!works) {
+                works = true;
+                main.post(this::lit);
+            }
             if (auto.looks(now) && now >= nextLook) {
                 nextLook = now + 150;
                 ImageProxy.PlaneProxy p = i.getPlanes()[0];
@@ -458,7 +547,7 @@ final class Camera implements LifecycleOwner {
             main.removeCallbacks(count);
             return new JSONObject().put("ok", 1).put("s", state());
         }
-        if (camera == null || photo == null) return no("czeka");
+        if (camera == null || photo == null || !works) return no("czeka");
         if (taking) return no("robi");
         left = Math.max(1, Math.min(10, series));
         if (seconds == 0) take();
@@ -502,6 +591,16 @@ final class Camera implements LifecycleOwner {
         if (photo == null) return;
         taking = true;
         problem = "";
+        if (level == SPLIT && !look.film && !alone) {
+            alone = true;
+            if (!rebind()) {
+                taking = false;
+                left = 0;
+                back();
+                fail("zdjecie", null);
+                return;
+            }
+        }
         ContentValues v = Photos.values(false);
         photo.takePicture(new ImageCapture.OutputFileOptions.Builder(context.getContentResolver(), MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v).build(),
                 main::post, new ImageCapture.OnImageSavedCallback() {
@@ -519,15 +618,34 @@ final class Camera implements LifecycleOwner {
                         // błysk lampy to nie ruch
                         auto.motion.reset();
                         if (--left > 0 && !closed) take();
+                        else back();
                     }
 
                     @Override
                     public void onError(@NonNull ImageCaptureException e) {
                         taking = false;
                         left = 0;
+                        back();
                         fail(e.getImageCaptureError() == ImageCapture.ERROR_FILE_IO ? "miejsce" : "zdjecie", e);
                     }
                 });
+    }
+
+    private boolean rebind() {
+        try {
+            bind();
+            return true;
+        } catch (IllegalArgumentException | IllegalStateException | UnsupportedOperationException | CameraInfoUnavailableException e) {
+            Log.w("Pilot", "aparat osobno", e);
+            return false;
+        }
+    }
+
+    /** Po zdjęciu zrobionym osobno wraca podgląd. */
+    private void back() {
+        if (!alone) return;
+        alone = false;
+        if (!closed && camera != null) open();
     }
 
     /** x, y: miejsce na obrazku z zegarka (0..1) */

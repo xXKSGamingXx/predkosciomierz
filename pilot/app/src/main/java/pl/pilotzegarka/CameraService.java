@@ -111,6 +111,12 @@ public final class CameraService extends Service implements Camera.Watcher {
         return START_NOT_STICKY;
     }
 
+    /** Co jest nie tak z aparatem albo pusto. */
+    static String trouble() {
+        CameraService s = me;
+        return s == null || s.camera == null ? "" : s.camera.trouble();
+    }
+
     /** Czy aparat właśnie czuwa. */
     static boolean guards() {
         CameraService s = me;

@@ -8,7 +8,7 @@ Podgląd jest z symulacji na komputerze, zdjęcie i kadr to narysowana scena.
 
 ## Start
 
-1. Zainstaluj w telefonie [Pilota 1.4.1](../instalacja/pilot-1.4.1.apk) i włącz przełącznik.
+1. Zainstaluj w telefonie [Pilota 1.4.2](../instalacja/pilot-1.4.2.apk) i włącz przełącznik.
 2. Na karcie „Aparat na zegarku” naciśnij „Włącz aparat” i zezwól na aparat i mikrofon.
 3. Zeskanuj kod i otwórz Aparat na zegarku.
 4. Porównaj kod na zegarku i w Pilocie, potem wybierz Pozwól. Robisz to raz.
